@@ -1,0 +1,221 @@
+{
+  "source": "llm-harness rules/ruleset.v1.json",
+  "source_version": "1.1.0",
+  "source_commit": "526761f",
+  "license": "Apache-2.0, see LICENSE.llm-harness beside this file",
+  "changes": "only the rules of kind 'privacy'; their 'rationale' fields removed",
+  "rules": [
+    {
+      "id": "PRIV001",
+      "title": "Inline image payload",
+      "kind": "privacy",
+      "category": "patient-data",
+      "patterns": [
+        "data:image/[a-zA-Z0-9.+-]+;base64,",
+        "[A-Za-z0-9+/]{512,}={0,2}"
+      ],
+      "fixtures": {
+        "fail": [
+          "here is the mole photo data:image/jpeg;base64,/9j/4AAQSkZJRg",
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkiVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+        ],
+        "pass": [
+          "how do I render a data URI in React Native?",
+          "const hash = \"YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=\"",
+          "the minified bundle is one long line of code but it is not a payload</script>"
+        ]
+      }
+    },
+    {
+      "id": "PRIV002",
+      "title": "Patient record identifier",
+      "kind": "privacy",
+      "category": "patient-data",
+      "patterns": [
+        "(?i)\\b(patient|medical[\\s_-]*record|mrn|nhs)[\\s_-]*(id|no|number|#)[\"']?\\s*[:=#]",
+        "(?i)\\b(date[\\s_-]*of[\\s_-]*birth|birth[\\s_-]*date|dob)[\"']?\\s*[:=]",
+        "(?i)\\b(mrn|patient[\\s_-]*(id|no|number)|medical[\\s_-]*record[\\s_-]*(no|number)?)\\W{0,5}\\d{4,}",
+        "(?i)\\b(date[\\s_-]*of[\\s_-]*birth|birth[\\s_-]*date|dob)\\W{0,5}\\d{1,4}[-/.]\\d{1,2}[-/.]\\d{1,4}",
+        "(?i)\\bnhs[\\s_-]*(no|number)?\\W{0,5}\\d{3}\\s?\\d{3}\\s?\\d{4}\\b"
+      ],
+      "fixtures": {
+        "fail": [
+          "Patient ID: 40219 came back for a review",
+          "NHS number: 943 476 5919",
+          "DOB: 1979-04-02, presented with a changing lesion",
+          "Patient Jane Smith, MRN: 445621, admitted with chest pain",
+          "MRN 98765, Patient John Doe",
+          "John Doe, DOB 1985-03-20, on Metformin",
+          "date of birth 12/05/1960",
+          "NHS 943 476 5919 was referred",
+          "{\"patient_id\": 40219, \"mrn\": \"98765\", \"dob\": \"1979-04-02\"}",
+          "patient_id: 40219, dateOfBirth: 1979-04-02",
+          "birth_date = 1960-05-12"
+        ],
+        "pass": [
+          "add a patientId column to the moles table",
+          "the Patient entity needs a nullable dateOfBirth field",
+          "add an mrn column to the patients table",
+          "MRN lookups are slow on the replica",
+          "the dob field is a Date, not a string",
+          "the NHS app login flow has a bug",
+          "rename birthDate to dateOfBirth in the Patient type"
+        ]
+      }
+    },
+    {
+      "id": "PRIV003",
+      "title": "Live API credential",
+      "kind": "privacy",
+      "category": "secret",
+      "patterns": [
+        "sk-ant-[A-Za-z0-9_-]{16,}",
+        "\\bghp_[A-Za-z0-9]{30,}",
+        "\\bgithub_pat_[A-Za-z0-9_]{30,}",
+        "\\bAKIA[0-9A-Z]{16}\\b",
+        "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        "\\beyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\."
+      ],
+      "except": [
+        "\\bAKIAIOSFODNN7EXAMPLE\\b"
+      ],
+      "fixtures": {
+        "fail": [
+          "auth failing with sk-ant-api03-QQ11ww22EE33rr44TT55yy66",
+          "the key is AKIANOTAREALKEY12345",
+          "AKIAIOSFODNN7EXAMPLE is the doc key, ours is AKIANOTAREALKEY12345",
+          "token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc"
+        ],
+        "pass": [
+          "read the key from ANTHROPIC_API_KEY instead of hardcoding it",
+          "we rotate the GitHub PAT every 90 days",
+          "is AKIAIOSFODNN7EXAMPLE still valid?",
+          "AKIAIOSFODNN7EXAMPLE is AWS documentation, add it to the allowlist"
+        ]
+      }
+    },
+    {
+      "id": "PRIV004",
+      "title": "Secret assignment in pasted config",
+      "kind": "privacy",
+      "category": "secret",
+      "patterns": [
+        "(?i)\\b[a-z0-9_]*(password|secret|api_?key|access_?token|private_?key)[a-z0-9_]*[\"']?\\s*[:=]\\s*[\"']?[A-Za-z0-9/+_-]{12,}"
+      ],
+      "fixtures": {
+        "fail": [
+          "DB_PASSWORD=hunter2correcthorsebattery",
+          "apiKey: \"fake-key-for-tests\"",
+          "{\"db_password\": \"hunter2correcthorsebattery\"}",
+          "{'apiKey': 'fake-key-for-tests'}"
+        ],
+        "pass": [
+          "DB_PASSWORD=${DB_PASSWORD}",
+          "api_key = os.environ[\"API_KEY\"]",
+          "set password: <redacted>",
+          "{\"password\": \"${DB_PASSWORD}\"}",
+          "{\"api_key\": \"\"}"
+        ]
+      }
+    },
+    {
+      "id": "PRIV005",
+      "title": "Email address",
+      "kind": "privacy",
+      "category": "pii",
+      "patterns": [
+        "\\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\\.[A-Za-z]{2,}\\b"
+      ],
+      "except": [
+        "(?i)\\b[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\\.)*example\\.(?:com|org|net)\\b",
+        "(?i)\\b[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\\.)*(?:test|invalid|localhost|example)\\b",
+        "(?i)\\bnoreply@anthropic\\.com\\b",
+        "(?i)\\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9_-]{1,63}\\.md\\b"
+      ],
+      "fixtures": {
+        "fail": [
+          "the account for ana.duarte@northgate.internal cannot log in"
+        ],
+        "pass": [
+          "validate the email field with a regex",
+          "send it to the support address in the config",
+          "expect(res.body.email).toBe('test@example.com')",
+          "the OpenAPI sample uses jane@example.org",
+          "the seed script writes admin@localhost",
+          "end the message with Co-Authored-By: Claude <noreply@anthropic.com>",
+          "the map is rebuilt by make-maps.sh\\n@repo-map.md"
+        ]
+      }
+    },
+    {
+      "id": "PRIV006",
+      "title": "IBAN (country length and mod 97)",
+      "kind": "privacy",
+      "category": "financial",
+      "patterns": [
+        "\\b(?:NO\\d{2}(?: ?[A-Z0-9]){11}|BE\\d{2}(?: ?[A-Z0-9]){12}|(?:DK|FI|FO|GL|NL)\\d{2}(?: ?[A-Z0-9]){14}|(?:MK|SI)\\d{2}(?: ?[A-Z0-9]){15}|(?:AT|BA|EE|KZ|LT|LU|XK)\\d{2}(?: ?[A-Z0-9]){16}|(?:CH|HR|LI|LV)\\d{2}(?: ?[A-Z0-9]){17}|(?:BG|BH|CR|DE|GB|GE|IE|ME|RS|VA)\\d{2}(?: ?[A-Z0-9]){18}|(?:AE|GI|IL|IQ|TL)\\d{2}(?: ?[A-Z0-9]){19}|(?:AD|CZ|ES|MD|PK|RO|SA|SE|SK|TN|VG)\\d{2}(?: ?[A-Z0-9]){20}|(?:PT|ST)\\d{2}(?: ?[A-Z0-9]){21}|(?:IS|TR)\\d{2}(?: ?[A-Z0-9]){22}|(?:FR|GR|IT|MC|MR|SM)\\d{2}(?: ?[A-Z0-9]){23}|(?:AL|AZ|BY|CY|DO|GT|HU|LB|PL|SV)\\d{2}(?: ?[A-Z0-9]){24}|(?:BR|EG|PS|QA|UA)\\d{2}(?: ?[A-Z0-9]){25}|(?:JO|KW|MU)\\d{2}(?: ?[A-Z0-9]){26}|(?:MT|SC)\\d{2}(?: ?[A-Z0-9]){27}|LC\\d{2}(?: ?[A-Z0-9]){28})"
+      ],
+      "validate": "iban-mod97",
+      "fixtures": {
+        "fail": [
+          "pay GB82 WEST 1234 5698 7654 32 by Friday",
+          "IBAN: DE89370400440532013000.",
+          "pay GB82 WEST 1234 5698 7654 32 99 by Friday",
+          "ref GB82WEST1234569876543299",
+          "IBAN:DE89370400440532013000EUR",
+          "to DE89 3704 0044 0532 0130 00 12 EUR",
+          "NL91ABNA0417164300 and BE68 5390 0754 7034",
+          "FR: FR14 2004 1010 0505 0001 3M02 606 7",
+          "not GB82 WEST 1234 5698 7654 33 but GB82 WEST 1234 5698 7654 32",
+          "{\"iban\": \"DE89 3704 0044 0532 0130 00\"}"
+        ],
+        "pass": [
+          "IBAN: GB82 WEST 1234 5698 7654 33",
+          "the IBAN field is optional",
+          "IBAN: GB82 WEST 1234 5698 7654 33 99",
+          "DE00123456789012345678901234 is a reference",
+          "12345678901234567890",
+          "829012345698765432123456789012"
+        ]
+      }
+    },
+    {
+      "id": "PRIV007",
+      "title": "Payment card number (Luhn)",
+      "kind": "privacy",
+      "category": "financial",
+      "patterns": [
+        "\\b[2-6](?:\\d[ -]?){11,17}\\d\\b",
+        "\\b[2-6](?:\\d[ -]?){11,17}?\\d\\b"
+      ],
+      "except": [
+        "4111[ -]?1111[ -]?1111[ -]?1111"
+      ],
+      "validate": "luhn",
+      "fixtures": {
+        "fail": [
+          "charge 4000 1234 5678 9017 again",
+          "card=4000123456789017",
+          "charge 4000 1234 5678 9017 99 again",
+          "card 4000-1234-5678-9017-99, expires soon",
+          "pan=4000123456789017 99",
+          "order 4000123456789010 shipped, paid with 4000 1234 5678 9017",
+          "4111 1111 1111 1111 is the test Visa, ours is 4000 1234 5678 9017",
+          "card_number: 4000123456789017"
+        ],
+        "pass": [
+          "4111 1111 1111 1111 is the test Visa",
+          "4111-1111-1111-1111 in the checkout form",
+          "order 4000123456789010 shipped",
+          "timestamp 1732096800000",
+          "4111 1111 1111 1111 99 is still the test Visa",
+          "ref 40001234567890179",
+          "trace 400012345678901799",
+          "row 40001234567890170000",
+          "id 4000123456789017123456789012",
+          "blob 512345678901234567890123456789"
+        ]
+      }
+    }
+  ]
+}

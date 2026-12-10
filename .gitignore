@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# A migration plan holds your own facts: never commit one.
+plan-*.md
+plan-*.json
+fact-lines*.sha256

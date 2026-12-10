@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Run the privacy guard on the staged lines (enable with `git config core.hooksPath .githooks`)."""
+
+import os
+import subprocess
+import sys
+
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.exit(subprocess.call([sys.executable, os.path.join(root, "tools", "privacy_guard.py"), "--staged"]))

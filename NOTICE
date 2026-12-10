@@ -1,0 +1,9 @@
+memlane
+Copyright (c) 2026 Yauhen Bichel. Licensed under the MIT License (LICENSE).
+
+This product includes privacy rules derived from llm-harness (rules/ruleset.v1.json,
+version 1.1.0), licensed under the Apache License, Version 2.0. The copy is in
+src/memlane/rules/privacy-rules.v1.json with that licence in
+src/memlane/rules/LICENSE.llm-harness. Changes: only the rules of kind "privacy" are kept,
+their "rationale" text is removed, and the matching and checksum code is ported to Python
+(src/memlane/privacy.py).

@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memlane"
+dynamic = ["version"]
+description = "One local fact store for your LLM sessions: a bounded briefing at every session start, no secrets, nothing leaves your machine"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE", "src/memlane/rules/LICENSE.llm-harness"]
+requires-python = ">=3.10"
+authors = [{ name = "Yauhen Bichel" }]
+# TODO(row 148): P0 checks the detect-secrets licence (expected Apache-2.0) before 0.1.0 is published.
+dependencies = [
+    "detect-secrets>=1.5,<2",
+    "tomli>=2.0; python_version < '3.11'",
+]
+keywords = ["llm", "memory", "claude-code", "claude-code-plugin", "mcp", "basic-memory", "facts", "privacy"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development",
+]
+
+[project.scripts]
+memlane = "memlane.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/YauhenBichel/memlane"
+Repository = "https://github.com/YauhenBichel/memlane"
+Changelog = "https://github.com/YauhenBichel/memlane/blob/main/CHANGELOG.md"
+Issues = "https://github.com/YauhenBichel/memlane/issues"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+
+[tool.setuptools.dynamic]
+version = { attr = "memlane.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"memlane.rules" = ["*.json", "LICENSE.llm-harness"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S603", "S607"]  # subprocess with argument lists is how memlane runs git and bm
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S108"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["src", "tools"]
+
+[[tool.mypy.overrides]]
+module = ["detect_secrets.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
