@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+Migration apply. 0.3.0 kept the number 0.2.0 for this step; since 0.3.0 and 0.4.0 came first, it
+ships as 0.5.0 and 0.2.0 stays unused.
+
+- `memlane migrate --apply PLAN.json` writes one note per planned fact into the store: cloud facts
+  to `memory/`, local facts to `memory-local/`, under `global/`, `projects/<slug>/` or
+  `inbox/unscoped/` by the plan's scope, with `title`, `type`, `permalink`, `scope`, `sensitivity`,
+  `source`, `source_sha256`, `created` and `reviewed`, and `merged_from` for merged duplicates. Then
+  one git commit per changed store project and one Basic Memory re-index.
+- The source is only read. Every file is hashed again before use; a file that changed since the plan,
+  is gone or is not UTF-8 is skipped (a merge group as a whole), and so is a note whose scan finds
+  something. Refused facts are never written.
+- Nothing is overwritten: an identical note counts as done, a different file at the target blocks
+  the whole run. Running the same plan twice writes nothing the second time. `--dry-run` writes
+  nothing.
+- A merge group holding a local fact is written as local. Output names local facts by their entry
+  number only.
+- `memlane migrate --verify PLAN.json` checks every note against the plan and its content, that the
+  originals are present and unchanged, and that no refused fact reached the store.
+- The plan gains a `sensitivity` field per fact (`cloud` when a plan has none) and a column in
+  `plan.md`.
+
 ## 0.4.0 (unreleased)
 
 Stale-fact review.

@@ -8,8 +8,10 @@ writes a plan to a folder outside the source (default `<state>/migrate/`):
 - fact-lines-<date>.sha256  hashes of the facts' lines, for a maintainer's privacy guard
 
 The plan holds your private facts: keep it out of any repository. Nothing is moved, changed
-or deleted; `--apply` (0.2.0) writes notes directly and atomically, then runs one
-`bm project index memory` if Basic Memory is installed (P0 C2), never one `bm` call per fact.
+or deleted. Edit `scope`, `sensitivity` (cloud or local), `refused` and `groups` in the JSON,
+then `migrate --apply` (migrate_apply.py) writes the notes directly and atomically, and runs one
+`bm project index` per changed project if Basic Memory is installed (P0 C2), never one `bm` call
+per fact.
 """
 
 from __future__ import annotations
@@ -54,6 +56,7 @@ class Entry:
     refused: list[str] = field(default_factory=list)
     missing_links: list[str] = field(default_factory=list)
     body_hash: str = ""
+    sensitivity: str = "cloud"  # the owner may set "local": the note then goes to memory-local/
 
 
 @dataclass
@@ -380,13 +383,14 @@ def render_md(plan: Plan) -> str:
         "",
         "## Facts",
         "",
-        "| # | folder | file | type | scope | target | refused |",
-        "|---|---|---|---|---|---|---|",
+        "| # | folder | file | type | scope | sensitivity | target | refused |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for i, e in enumerate(plan.entries):
         if e.category.startswith("fact"):
             lines.append(
-                f"| {i} | {e.folder} | {e.file} | {e.type} | {e.scope} | {e.target} | {' '.join(e.refused)} |"
+                f"| {i} | {e.folder} | {e.file} | {e.type} | {e.scope} | {e.sensitivity} | {e.target} "
+                f"| {' '.join(e.refused)} |"
             )
     lines += ["", "## Merge groups", ""]
     for g, members in sorted(plan.groups.items()):
@@ -398,10 +402,14 @@ def render_md(plan: Plan) -> str:
             lines.append(f"- {e.category}: {e.folder}/{e.file}{extra}")
     lines += [
         "",
-        "## Apply (0.2.0)",
+        "## Apply",
         "",
-        "`memlane migrate --apply` writes each target note directly and atomically, then runs one",
-        "`bm project index memory` when Basic Memory is installed. Originals stay where they are.",
+        "Edit `scope`, `sensitivity` (`local` notes go to memory-local/), `refused` and `groups` in the",
+        "JSON plan, then `memlane migrate --apply <plan.json>` (try `--dry-run` first). It writes each",
+        "note directly and atomically, one git commit per store project, then one `bm project index`",
+        "per project when Basic Memory is installed. Originals stay where they are and are never",
+        "written; a source changed since this plan is skipped. `memlane migrate --verify <plan.json>`",
+        "checks the result.",
         "",
     ]
     return "\n".join(lines)

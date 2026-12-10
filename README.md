@@ -262,7 +262,19 @@ memlane migrate --plan
 This reads `~/.claude/projects/*/memory/` and writes a plan to `~/.local/state/memlane/migrate/`:
 which file goes to which scope, duplicates to merge, and files it refuses because the scan found
 something. It changes nothing and never writes inside the source folder. The plan contains your
-facts, so keep it private. Applying a plan comes in a later release.
+facts, so keep it private. Edit a fact's `scope` or `sensitivity` in the plan's `.json` if you want.
+
+```bash
+memlane migrate --apply ~/.local/state/memlane/migrate/plan-<date>.json --dry-run
+memlane migrate --apply ~/.local/state/memlane/migrate/plan-<date>.json
+memlane migrate --verify ~/.local/state/memlane/migrate/plan-<date>.json
+```
+
+`--apply` writes one note per fact into the store (`memory/` for cloud facts, `memory-local/` for
+local ones) and makes one git commit per project. It only reads the source folder, so Claude Code's
+own memory stays as it was. A source file that changed since the plan is skipped; plan again to pick
+it up. It never overwrites a note: if a different file is already at a target, nothing is written.
+Running it twice is safe. `--verify` checks the notes and the originals against the plan.
 
 Claude Code names these folders after the project's path. When that path no longer exists or is not
 a git repository, the plan marks the folder's project facts `unscoped` (they would go to an inbox that
@@ -281,7 +293,7 @@ in its folder's project. The same fact found in two or more folders is always gl
 | `memlane doctor [--bm]` | Paths, counts, scan results, Basic Memory checks |
 | `memlane brief [--hook] [--cwd DIR]` | The briefing for a folder |
 | `memlane scan [--staged \| --all] [PATH ...]` | Secrets and private data: path, line and rule id only |
-| `memlane migrate --plan [--source DIR] [--out DIR]` | Plan the move of Claude Code's auto-memory |
+| `memlane migrate --plan [--source DIR] [--out DIR] \| --apply PLAN.json [--dry-run] \| --verify PLAN.json` | Plan, apply and verify the move of Claude Code's auto-memory |
 | `memlane observe --mark \| --pending [--detach] [--max N]` | The observer: mark a finished session, or summarise pending ones |
 | `memlane review propose [--no-model] \| show [--review R] [--include-local] \| apply [--accept N] [--reject N] [--dry-run]` | Stale-fact review: propose, show, apply with one commit |
 | `memlane mcp [--project P] [--print-cmd]` | Basic Memory's MCP server, locked to one project |
