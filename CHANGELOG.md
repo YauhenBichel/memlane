@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+Stale-fact review.
+
+- `memlane review propose` finds candidates in the store: facts not reviewed for a while that name a
+  version, date, port, path or count; facts whose `source` file changed since `source_sha256`;
+  `unscoped` inbox facts; very short local facts; and pairs of similar facts in the same project and
+  scope. It asks the observer's model for proposals (`keep`, `edit`, `merge`, `delete`, `rescope`)
+  in a fixed schema (`prompts/review.v1.schema.json`) and writes `<state>/review/<date>.json` and
+  `.md`. Facts from the observer's queue (`<state>/review/queue.jsonl`) become `add` proposals.
+- `propose --no-model` lists the candidates and their reasons, never their text, and sends nothing.
+- `memlane review show` prints a review; local facts' text is hidden unless `--include-local`.
+- `memlane review apply --accept 1,4 --reject 2` applies the accepted proposals and makes one git
+  commit per changed store project. Each note's SHA-256 at proposal time is checked first: a note
+  edited since is skipped, never overwritten. Deleted and merged-away notes are quarantined, not
+  removed. Changed notes get `reviewed: <today>`. Rejected proposals are not proposed again for 90
+  days. `--dry-run` changes nothing.
+- Local facts are sent to a model only with the `llm-harness` profile, after `/route/explain` says
+  the route is local and locked. A fact with a scan hit is never sent; proposed text is scanned
+  before it is written.
+- `rescope` only moves a fact to global or to the project it came from.
+- `doctor` shows the newest review and how many proposals are still open.
+
 ## 0.3.0 (unreleased)
 
 The observer. There is no 0.2.0 yet: that number is kept for `migrate --apply`, which waits for the

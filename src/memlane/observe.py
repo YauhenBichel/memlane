@@ -321,21 +321,24 @@ def _validate_object(value: dict[str, Any], spec: Mapping[str, Any], where: str)
     return errors
 
 
-def parse_answer(raw: str) -> dict[str, Any]:
-    """The model's JSON record; ModelError `bad-answer` when it is not JSON, too long or off-schema."""
+def parse_answer(
+    raw: str, spec: Mapping[str, Any] | None = None, max_chars: int = MAX_ANSWER_CHARS
+) -> dict[str, Any]:
+    """The model's JSON record; ModelError `bad-answer` when it is not JSON, too long or off-schema.
+
+    `spec` defaults to the observer's schema; `memlane review` passes its own.
+    """
     text = _THINK.sub("", raw, count=1).strip()
     fenced = _FENCE.match(text)
     if fenced:
         text = fenced.group(1).strip()
-    if len(text) > MAX_ANSWER_CHARS:
-        raise ModelError(
-            "bad-answer", f"the answer is {len(text)} characters; the limit is {MAX_ANSWER_CHARS}"
-        )
+    if len(text) > max_chars:
+        raise ModelError("bad-answer", f"the answer is {len(text)} characters; the limit is {max_chars}")
     try:
         data = json.loads(text)
     except ValueError as exc:
         raise ModelError("bad-answer", "the answer is not JSON") from exc
-    errors = validate(data, schema())
+    errors = validate(data, schema() if spec is None else spec)
     if errors:
         raise ModelError("bad-answer", "; ".join(errors[:3]))
     assert isinstance(data, dict)  # noqa: S101 - validate() checked the type
@@ -463,10 +466,11 @@ class RunResult:
 
 
 @contextlib.contextmanager
-def run_lock(cfg: Config) -> Iterator[bool]:
-    """True when this run holds the lock; False when another run has it."""
-    paths.make_private_dir(observe_dir(cfg))
-    fd = os.open(observe_dir(cfg) / "lock", os.O_RDWR | os.O_CREAT, 0o600)
+def run_lock(cfg: Config, folder: Path | None = None) -> Iterator[bool]:
+    """True when this run holds the lock in `folder` (default: the observer's); False when another has it."""
+    folder = observe_dir(cfg) if folder is None else folder
+    paths.make_private_dir(folder)
+    fd = os.open(folder / "lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -496,7 +500,8 @@ def _skip(cfg: Config, marker: Marker, reason: str, now: float, rules: list[str]
     marker.path.unlink(missing_ok=True)
 
 
-def _reindex(cfg: Config, projects: set[str], runner: bm.Runner) -> None:
+def reindex_changed(cfg: Config, projects: set[str], runner: bm.Runner) -> None:
+    """One `bm project index` per changed store project, when bm is set up for it; silent otherwise."""
     exe = bm.find_bm(cfg)
     if exe is None:
         return
@@ -578,5 +583,5 @@ def run_pending(
             changes["unreachable_since"] = None
         _save_status(cfg, **changes)
         if result.written:
-            _reindex(cfg, {p.relative_to(cfg.store).parts[0] for p in result.written}, runner)
+            reindex_changed(cfg, {p.relative_to(cfg.store).parts[0] for p in result.written}, runner)
         return result
