@@ -1,4 +1,5 @@
-"""`memlane init`: create the store, its two git repositories and config.toml; optionally Basic Memory.
+"""`memlane init`: create the store, its two git repositories and config.toml; optionally Basic Memory
+and the observer's model (`--model`).
 
 Safe to run again: it creates what is missing and leaves what exists alone.
 """
@@ -6,16 +7,23 @@ Safe to run again: it creates what is missing and leaves what exists alone.
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from . import bm, paths, store
-from .config import Config, render_default
+from . import bm, model, paths, store
+from .config import Config, ConfigError, _read_toml, render_default
 
 Ask = Callable[[str], bool]
+Pick = Callable[[str, list[str]], "int | None"]
+
+PROXY_NOTE = (
+    "  memlane refuses paid API hosts and other machines, but it cannot see through a proxy on this"
+    " machine that forwards to a cloud API (LiteLLM, a router): do not point it at one."
+)
 
 STORE_HOOK = '''#!/usr/bin/env python3
 """memlane: refuse a commit that adds secrets or private data to this store (fails closed)."""
@@ -64,6 +72,75 @@ def _git_init(project: Path, runner: bm.Runner) -> None:
         hook = hooks / "pre-commit"
         hook.write_text(STORE_HOOK, encoding="utf-8")
         hook.chmod(0o755)
+
+
+def pick_tty(question: str, options: list[str]) -> int | None:
+    """The index of the chosen option, or None (no terminal, empty answer or out of range)."""
+    if not sys.stdin.isatty():
+        return None
+    answer = input(f"{question} [1-{len(options)}, empty to skip] ").strip()
+    if not answer.isdigit() or not 1 <= int(answer) <= len(options):
+        return None
+    return int(answer) - 1
+
+
+def _toml_str(value: str) -> str:
+    # A JSON string is a valid TOML basic string, with every control character escaped.
+    return json.dumps(value)
+
+
+def model_section(found: model.Found, name: str) -> str:
+    lines = ["", "[model]", f"profile = {_toml_str(found.profile)}", f"url = {_toml_str(found.url)}"]
+    if found.profile == "openai":
+        lines.append(f"name = {_toml_str(name)}")
+    else:
+        lines.append(f"# name is ignored: the llm-harness profile always uses {model.HARNESS_MODEL}")
+    lines += ["trusted_remote = false", "timeout_s = 30", ""]
+    return "\n".join(lines)
+
+
+def model_options(found: list[model.Found]) -> list[tuple[model.Found, str, str]]:
+    """(server, model name, label) for each choice; llm-harness is one choice, its locked local route."""
+    options = []
+    for server in found:
+        if server.profile == "llm-harness":
+            label = f"llm-harness on port {server.port}: {model.HARNESS_MODEL} (locked local route)"
+            options.append((server, model.HARNESS_MODEL, label))
+            continue
+        for name in server.models:
+            options.append((server, name, f"{server.label} on port {server.port}: {name}"))
+    return options
+
+
+def choose_model(cfg: Config, pick: Pick, transport: model.Transport) -> int:
+    _say("Model for the observer: looking on this machine's usual ports (nothing is downloaded)")
+    _say(PROXY_NOTE)
+    try:
+        if "model" in _read_toml(cfg.config_file):
+            _say(f"  [model] is already set in {cfg.config_file}; edit it there to change it")
+            return 0
+    except ConfigError as exc:
+        _say(f"  {exc}")
+        return 1
+    found = model.discover(transport)
+    options = model_options(found)
+    if not options:
+        ports = ", ".join(f"{label} {port}" for port, label in model.DISCOVERY)
+        _say(f"  no model server answered ({ports}); the observer stays off.")
+        _say("  Start one and pull a model yourself, then run `memlane init --model` again,")
+        _say(f"  or set [model] in {cfg.config_file}")
+        return 0
+    for i, (_, _, label) in enumerate(options, 1):
+        _say(f"  {i}. {label}")
+    choice = pick("Which model should the observer use?", [label for _, _, label in options])
+    if choice is None:
+        _say(f"  nothing chosen; set [model] in {cfg.config_file} when you want the observer on")
+        return 0
+    server, name, label = options[choice]
+    with cfg.config_file.open("a", encoding="utf-8") as fh:
+        fh.write(model_section(server, name))
+    _say(f"  wrote [model] to {cfg.config_file}: {label}")
+    return 0
 
 
 def write_config(cfg: Config, store_root: Path, search: str = "text") -> bool:
@@ -131,6 +208,9 @@ def run(
     hybrid_search: bool = False,
     ask: Ask = ask_tty,
     runner: bm.Runner = bm.run,
+    with_model: bool = False,
+    pick: Pick = pick_tty,
+    transport: model.Transport = model.http_transport,
 ) -> int:
     _say(f"memlane init: store {cfg.store}")
     if hybrid_search:
@@ -141,6 +221,8 @@ def run(
     elif hybrid_search:
         _say(f'  note: also set `search = "hybrid"` under [basic_memory] in {cfg.config_file}')
     if with_bm and with_basic_memory(cfg, yes, ask, runner, hybrid_search) != 0:
+        return 1
+    if with_model and choose_model(cfg, pick, transport) != 0:
         return 1
     example = cfg.cloud_project / "global" / "preferred-test-runner.md"
     _say("")

@@ -59,9 +59,34 @@ Claude Code settings. If you want a harder boundary, add deny rules yourself, fo
 
 Adjust the paths if your store (`memlane paths` prints it) or `XDG_STATE_HOME` is elsewhere.
 
+## The observer's model
+
+The observer (0.3.0, optional) is the only part of memlane that sends text to a model. These rules
+hold in code and in tests:
+
+- There is no default model and nothing is downloaded. Without a `[model]` table the observer does
+  nothing.
+- Paid API hosts (OpenAI, Anthropic, Google, Mistral, Groq, OpenRouter, Azure, Bedrock and others) are
+  refused before any request. So is any host that is not this machine, unless `trusted_remote = true`
+  names your own server. URLs with credentials, odd schemes or bad ports are refused too.
+- Requests ignore `HTTP_PROXY` and friends and never follow redirects.
+- With the `llm-harness` profile, memlane asks `/route/explain` first with a neutral probe and sends a
+  session only when the answer says the backend is local, the route is locked and the caller lock
+  matched. Every answer must also carry `x-harness-backend: local`; any other answer is discarded.
+  Requests send `x-yllm-memory: off`.
+- Only context-handoff's newest summary and the end of its session note are read, never the
+  transcript or the prompt log. That text is scanned before it is sent; a hit skips the session.
+  The model's answer is scanned before anything is written.
+- Proposed facts go to a review queue under the state folder, never straight into the store. Facts
+  from local-agent sessions, or without `sensitivity: cloud`, are queued as local.
+- Logs and `doctor` show session ids, rule ids and reasons, never session text.
+
+memlane cannot tell when a server on this machine is a proxy that forwards to a cloud API (LiteLLM, a
+router). Do not point `[model]` at one.
+
 ## Network
 
-memlane itself sends nothing over the network. Installing Basic Memory downloads about 376 MB of
+Apart from the observer's model above, memlane sends nothing over the network. Installing Basic Memory downloads about 376 MB of
 packages. Its hybrid search, which is off by default, downloads a 67 MB embedding model from Hugging
 Face on first use.
 
