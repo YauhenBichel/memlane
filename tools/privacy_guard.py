@@ -48,14 +48,40 @@ from memlane.privacy import load_rules, normalize_for_scan  # noqa: E402
 
 ALLOW_MARKER = "privacy-guard: allow"
 AUTHORSHIP_FILES = {
-    "LICENSE", "NOTICE", "pyproject.toml", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
+    "LICENSE",
+    "NOTICE",
+    "pyproject.toml",
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/marketplace.json",
 }
 PRIV_EXEMPT_FILES = {"src/memlane/rules/privacy-rules.v1.json", "src/memlane/rules/LICENSE.llm-harness"}
 # Names that are obviously not a person's account.
 PLACEHOLDERS = {
-    "alice", "bob", "carol", "dave", "eve", "you", "me", "user", "username", "name", "runner", "example",
-    "someone", "dev", "test", "jane", "john", "shared", "<you>", "<user>", "<name>", "$user", "${user}",
-    "...", "x",
+    "alice",
+    "bob",
+    "carol",
+    "dave",
+    "eve",
+    "you",
+    "me",
+    "user",
+    "username",
+    "name",
+    "runner",
+    "example",
+    "someone",
+    "dev",
+    "test",
+    "jane",
+    "john",
+    "shared",
+    "<you>",
+    "<user>",
+    "<name>",
+    "$user",
+    "${user}",
+    "...",
+    "x",
 }
 HOME_PATH = re.compile(r"(?:/Users/|/home/)([^/\s'\"`)\]]+)")  # privacy-guard: allow
 ENCODED_HOME = re.compile(r"-(?:Users|home)-([A-Za-z0-9._]+)-")
@@ -218,8 +244,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     if not terms and not guard.hashes and not os.environ.get("CI"):
-        print("privacy-guard: note: no private term or fact-hash list found; only generic checks ran",
-              file=sys.stderr)
+        print(
+            "privacy-guard: note: no private term or fact-hash list found; only generic checks ran",
+            file=sys.stderr,
+        )
     return 0
 
 

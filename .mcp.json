@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "basic-memory": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/bin/memlane-run",
+        "mcp"
+      ],
+      "env": {
+        "BASIC_MEMORY_MCP_PROJECT": "memory"
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "memlane",
+  "version": "0.1.0",
+  "description": "One local fact store for your LLM sessions: a short, cloud-safe briefing at session start, private notes that never leave your machine.",
+  "author": {
+    "name": "Yauhen Bichel"
+  },
+  "homepage": "https://github.com/YauhenBichel/memlane",
+  "repository": "https://github.com/YauhenBichel/memlane",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "facts",
+    "briefing",
+    "privacy",
+    "hooks",
+    "mcp"
+  ]
+}

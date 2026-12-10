@@ -64,6 +64,10 @@ def test_unknown_validator_fails_loudly() -> None:
 
 
 def test_privacy_rules_of_drops_rationale_and_other_kinds() -> None:
-    raw = {"rules": [{"id": "A", "kind": "privacy", "rationale": "r", "patterns": []},
-                     {"id": "B", "kind": "escalate", "patterns": []}]}
+    raw = {
+        "rules": [
+            {"id": "A", "kind": "privacy", "rationale": "r", "patterns": []},
+            {"id": "B", "kind": "escalate", "patterns": []},
+        ]
+    }
     assert privacy_rules_of(raw) == [{"id": "A", "kind": "privacy", "patterns": []}]

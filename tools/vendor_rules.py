@@ -32,7 +32,9 @@ def main(argv: list[str]) -> int:
     source = json.loads((checkout / "rules" / "ruleset.v1.json").read_text(encoding="utf-8"))
     commit = subprocess.run(
         ["git", "-C", str(checkout), "rev-parse", "--short", "HEAD"],
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     ).stdout.strip()
     out = {
         "source": "llm-harness rules/ruleset.v1.json",
