@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""The plugin's launcher: find the installed `memlane` command and hand over to it.
+
+    python3 bin/memlane-run brief --hook    # SessionStart hook
+    python3 bin/memlane-run mcp             # the plugin's MCP server
+
+It runs on the system Python (3.8 or newer, standard library only) and never fails a
+session: with no `memlane` installed, the hook prints one line on how to install it and
+exits 0, and the MCP server answers with no tools instead of crashing. The same happens
+when Basic Memory is not installed or not set up for memlane.
+
+One case is loud on purpose (design section 2.1, fail closed): when Basic Memory is set up
+but its config folder fails a check (it lists a second project, or its config.json is
+missing), the MCP server exits 1, so /mcp shows it as failed instead of serving tools.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+INSTALL = "uv tool install memlane && memlane init"
+
+
+def find_memlane():
+    explicit = os.environ.get("MEMLANE_BIN", "")
+    if explicit:
+        return explicit if os.path.isfile(explicit) else None
+    found = shutil.which("memlane")
+    if found:
+        return found
+    fallback = os.path.join(os.path.expanduser("~"), ".local", "bin", "memlane")
+    return fallback if os.path.isfile(fallback) else None
+
+
+def hook_missing():
+    message = "[memlane] the memlane command is not installed; run: " + INSTALL
+    sys.stdout.write(json.dumps({"systemMessage": message}) + "\n")
+    return 0
+
+
+def _reply(msg_id, result=None, error=None):
+    out = {"jsonrpc": "2.0", "id": msg_id}
+    if error is not None:
+        out["error"] = error
+    else:
+        out["result"] = result
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+
+
+def null_server(reason):
+    """A minimal MCP server with no tools, so a missing add-on is quiet instead of a failed server."""
+    for line in sys.stdin:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(msg, dict) or "id" not in msg:
+            continue  # a notification
+        method = msg.get("method")
+        if method == "initialize":
+            params = msg.get("params") or {}
+            _reply(msg["id"], {
+                "protocolVersion": params.get("protocolVersion", "2025-06-18"),
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "memlane-memory-off", "version": "0"},
+                "instructions": reason,
+            })
+        elif method == "tools/list":
+            _reply(msg["id"], {"tools": []})
+        elif method == "ping":
+            _reply(msg["id"], {})
+        else:
+            _reply(msg["id"], error={"code": -32601, "message": "no such method: " + str(method)})
+    return 0
+
+
+def mcp(exe, args):
+    if exe is None:
+        return null_server("memlane is not installed (" + INSTALL + "), so the memory tools are off.")
+    try:
+        done = subprocess.run(
+            [exe, "mcp", "--print-cmd"] + args, capture_output=True, text=True, timeout=30
+        )
+        spec = json.loads(done.stdout or "null")
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        return refuse("cannot ask memlane how to start Basic Memory: " + type(exc).__name__)
+    if not isinstance(spec, dict):
+        return refuse("memlane mcp --print-cmd failed: " + (done.stderr or "").strip()[-500:])
+    argv = spec.get("argv")
+    if argv:
+        env = dict(os.environ)
+        env.update(spec.get("env") or {})
+        os.execve(argv[0], argv, env)
+    if spec.get("fatal") or done.returncode != 0:
+        return refuse(spec.get("reason") or "memlane refused to start Basic Memory")
+    return null_server(spec.get("reason") or "Basic Memory is not set up for memlane, so the memory tools are off.")
+
+
+def refuse(reason):
+    """Fail closed: a config folder that fails a check must show as a failed server in /mcp."""
+    sys.stderr.write("memlane: " + reason + "\n")
+    return 1
+
+
+def main(argv):
+    exe = find_memlane()
+    if argv[:1] == ["mcp"]:
+        return mcp(exe, argv[1:])
+    if exe is None:
+        return hook_missing() if argv[:1] == ["brief"] else 1
+    os.execv(exe, [exe] + argv)
+    return 1  # not reached
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

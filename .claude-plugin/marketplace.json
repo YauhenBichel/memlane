@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "memlane",
+  "description": "A local fact store with a cloud-safe session briefing for Claude Code",
+  "owner": {
+    "name": "Yauhen Bichel"
+  },
+  "plugins": [
+    {
+      "name": "memlane",
+      "description": "One local fact store for your LLM sessions: a short, cloud-safe briefing at session start, private notes that never leave your machine.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

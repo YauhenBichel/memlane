@@ -1,0 +1,17 @@
+{
+  "description": "Brief each new or cleared session with a few cloud-safe facts from the memlane store (at most 6,000 characters)",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/memlane-run\" brief --hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
