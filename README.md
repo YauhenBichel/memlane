@@ -9,10 +9,12 @@ session start, from any folder, with no secrets and nothing leaving your machine
 - Every new Claude Code session gets a briefing of at most 6,000 characters: your global facts plus
   the facts of the project you are in.
 - Notes are scanned for secrets and private data before they are briefed; a hit is quarantined.
+- An optional observer summarises each finished session into a history note with a model on your
+  own machine, and queues any new facts for your review instead of writing them.
 - Search and write tools over MCP come from [Basic Memory](https://github.com/basicmachines-co/basic-memory),
   an optional add-on that memlane runs as a separate program, locked to your cloud-safe notes.
 
-Status: 0.1.0, alpha. macOS and Linux, Python 3.10 to 3.13.
+Status: 0.3.0, alpha. macOS and Linux, Python 3.10 to 3.13.
 
 ## Quick start (about 15 minutes)
 
@@ -85,8 +87,8 @@ One fact per file. Frontmatter:
 | `pin` | `true` | Pinned facts are briefed first |
 
 Facts are briefed whole or not at all. Those that do not fit are listed by title in an index
-("(N more)") so the model knows they exist. memlane 0.1.0 reads hand-written notes; from 0.2.0 it
-also writes `title` and `permalink` itself.
+("(N more)") so the model knows they exist. Notes memlane writes itself (the observer's history notes)
+carry `title` and `permalink`; hand-written notes need neither.
 
 ## Configuration
 
@@ -123,7 +125,21 @@ search = "text"         # or "hybrid"
 
 [llm_harness]
 rules = ""              # optional path to llm-harness's ruleset; doctor warns on drift
+
+[observe]
+max_per_run = 3         # sessions summarised per run
+max_age_days = 30       # older pending sessions are dropped
+max_markers = 50        # and so are the oldest beyond this many
+
+# [model]               # the observer's model; none by default, `memlane init --model` writes it
+# profile = "openai"    # or "llm-harness"
+# url = "http://127.0.0.1:11434/v1"
+# name = "qwen3:8b"
+# trusted_remote = false
+# timeout_s = 30
 ```
+
+`MEMLANE_MODEL_URL` and `MEMLANE_MODEL` override `url` and `name` for one run.
 
 `scopes.toml` (optional, same folder) overrides slugs:
 
@@ -174,6 +190,46 @@ The briefing is plain text (`memlane brief`), and the MCP server is a normal std
 - **Local models** (for example Ollama at `http://localhost:11434/v1/`): these may also use
   `memlane mcp --project memory-local`, because nothing leaves the machine.
 
+## The observer
+
+The observer turns finished Claude Code sessions into short history notes. It needs the
+context-handoff Claude Code plugin, whose session notes are
+its only input, and a model on your machine. Without either it does nothing and says why in
+`memlane doctor`.
+
+1. When a session ends, a hook writes a small marker under `<state>/observe/pending/`.
+2. At the next session start, a background run takes at most 3 pending sessions, oldest first. For
+   each one it reads the newest context-handoff summary and the end of its note (never the
+   transcript), scans that text, and sends it to the model only when the scan is clean.
+3. The answer must be JSON in a fixed schema (`goal`, `done`, `decisions`, `open`, optional
+   `relates_to` and `facts`), at most 3,000 characters. It is scanned again, then written to
+   `memory/history/<slug>/<date>-<session>.md` (`memory-local/` for local-agent sessions). History
+   notes are `type: session` and are never briefed.
+4. Facts the model proposes are not written to the store. They are appended to
+   `<state>/review/queue.jsonl` for you to accept or reject; a fact without `sensitivity: cloud`, or
+   from a local-agent session, is queued as local.
+
+When the model is unreachable the markers stay and the next session start tries again; markers older
+than 30 days, or beyond 50, are dropped and counted in `doctor`. Sessions that were skipped (scan hit,
+bad answer) are listed in `doctor` by rule id and reason, never by content. The observer does not
+commit the store; commit `history/` yourself as you do your facts.
+
+### Choosing the model
+
+`memlane init --model` looks for Ollama, LM Studio, llama.cpp's server and llm-harness on their usual
+ports on this machine, lists what it finds and writes the one you pick to `[model]`. Nothing is
+downloaded and nothing is picked for you. Two profiles:
+
+- `openai`: any OpenAI-compatible server. memlane refuses paid API hosts (OpenAI, Anthropic, Gemini,
+  Groq, Azure, Bedrock and others) and any host that is not this machine, unless you set
+  `trusted_remote = true` for your own server on your network.
+- `llm-harness`: the model `llm-harness/local-only` with memory off. Before it sends a session, memlane
+  asks llm-harness's `/route/explain` whether the route is local and locked, and it checks every
+  answer came from the local backend. If either check fails it sends nothing.
+
+memlane cannot see through a proxy on this machine that forwards to a cloud API (LiteLLM, a router):
+do not point it at one.
+
 ## Moving Claude Code's auto-memory in
 
 ```bash
@@ -198,11 +254,12 @@ in its folder's project. The same fact found in two or more folders is always gl
 
 | Command | What it does |
 | --- | --- |
-| `memlane init [--root DIR] [--with basic-memory] [--hybrid-search] [--yes]` | Create the store, its git repositories and config |
+| `memlane init [--root DIR] [--with basic-memory] [--hybrid-search] [--model] [--yes]` | Create the store, its git repositories and config; `--model` picks the observer's model |
 | `memlane doctor [--bm]` | Paths, counts, scan results, Basic Memory checks |
 | `memlane brief [--hook] [--cwd DIR]` | The briefing for a folder |
 | `memlane scan [--staged \| --all] [PATH ...]` | Secrets and private data: path, line and rule id only |
 | `memlane migrate --plan [--source DIR] [--out DIR]` | Plan the move of Claude Code's auto-memory |
+| `memlane observe --mark \| --pending [--detach] [--max N]` | The observer: mark a finished session, or summarise pending ones |
 | `memlane mcp [--project P] [--print-cmd]` | Basic Memory's MCP server, locked to one project |
 | `memlane reindex [--project P\|all] [--rebuild]` | Re-index Basic Memory |
 | `memlane paths` | Config, state and store paths as JSON |

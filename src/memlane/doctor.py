@@ -12,8 +12,9 @@ import stat
 from collections import Counter
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from . import __version__, bm, paths, privacy, state, store
+from . import __version__, bm, model, observe, paths, privacy, state, store
 from .config import Config
 from .scan import detect_secrets_available
 
@@ -205,6 +206,52 @@ def check_bm(cfg: Config, r: Report, call: bool, runner: bm.Runner = bm.run) -> 
             r.info(f"{project}: files changed since the last index; `memlane reindex --project {project}`")
 
 
+def check_observe(cfg: Config, r: Report) -> None:
+    """The observer, without calling the model: what is pending, dropped, skipped, and why it is off."""
+    r.out("observer")
+    handoff = cfg.observe.handoff_dir
+    mc = cfg.model
+    if handoff is None or not handoff.is_dir():
+        r.info(f"off: context-handoff not found (no {handoff})")
+    if not mc.configured:
+        r.info("off: no [model] in config.toml; `memlane init --model` finds one on this machine")
+    else:
+        refusal = model.check_url(mc.url, mc.trusted_remote)
+        if refusal:
+            r.problem(f"model refused: {refusal}")
+        else:
+            name = model.HARNESS_MODEL if mc.profile == "llm-harness" else mc.name
+            remote = "" if model.loopback_host(urlsplit(mc.url).hostname or "") else ", trusted remote"
+            r.ok(f"model {name} at {mc.url} ({mc.profile} profile{remote})")
+    status = observe.load_status(cfg)
+    pending = observe.markers(cfg)
+    if pending:
+        since = (
+            f"; model unreachable since {status['unreachable_since']}"
+            if status.get("unreachable_since")
+            else ""
+        )
+        r.info(f"{len(pending)} session(s) pending{since}")
+    if status.get("last_run"):
+        message = f" ({status['last_message']})" if status.get("last_message") else ""
+        line = f"last run {status['last_run']}: {status.get('last_status')}{message}"
+        (r.info if status.get("last_status") in ("ok", "idle", "offline", "off") else r.warn)(line)
+    if status.get("dropped"):
+        r.warn(
+            f"{status['dropped']} pending session(s) dropped (older than {cfg.observe.max_age_days} days"
+            f" or beyond {cfg.observe.max_markers}), last on {status.get('last_dropped')}"
+        )
+    skipped = observe.read_jsonl(observe.skipped_file(cfg))
+    if skipped:
+        r.warn(f"{len(skipped)} session(s) skipped, never sent or never written; the last ones:")
+        for row in skipped[-5:]:
+            rules = f" {', '.join(map(str, row['rules']))}" if row.get("rules") else ""
+            r.info(f"  {row.get('at')} session {row.get('session')}: {row.get('reason')}{rules}")
+    queued = observe.read_jsonl(observe.queue_file(cfg))
+    if queued:
+        r.info(f"{len(queued)} fact proposal(s) in {observe.queue_file(cfg)} wait for review")
+
+
 def run(cfg: Config, call_bm: bool = False, out: Out = print, runner: bm.Runner = bm.run) -> int:
     r = Report(out)
     r.out(f"memlane {__version__}")
@@ -214,6 +261,7 @@ def run(cfg: Config, call_bm: bool = False, out: Out = print, runner: bm.Runner 
     check_project(cfg.local_project, "local", r)
     check_state(cfg, r)
     check_scan(cfg, r)
+    check_observe(cfg, r)
     check_bm(cfg, r, call_bm, runner)
     r.out(f"{r.problems} problem(s), {r.warnings} warning(s)")
     return 1 if r.problems else 0

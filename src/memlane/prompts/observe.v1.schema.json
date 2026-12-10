@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/YauhenBichel/memlane/observe.v1.schema.json",
+  "title": "memlane observer answer, version 1",
+  "type": "object",
+  "required": ["goal", "done", "decisions", "open"],
+  "properties": {
+    "goal": {"type": "string", "maxLength": 300},
+    "done": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+    "decisions": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+    "open": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+    "relates_to": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 100}},
+    "facts": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {"type": "string", "maxLength": 300},
+          "scope": {"enum": ["global", "project"]},
+          "sensitivity": {"enum": ["cloud", "local"]}
+        }
+      }
+    }
+  }
+}

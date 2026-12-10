@@ -51,6 +51,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "memlane.rules" = ["*.json", "LICENSE.llm-harness"]
+"memlane.prompts" = ["*.md", "*.json"]
 
 [tool.ruff]
 line-length = 110
