@@ -25,7 +25,7 @@ Each store folder gets its own Basic Memory config folder and database, so the d
 Claude-facing server opens has never indexed a local note:
 
 | Config folder | Knows only |
-|---|---|
+| --- | --- |
 | `$XDG_STATE_HOME/memlane/bm/cloud/` | `memory` |
 | `$XDG_STATE_HOME/memlane/bm/local/` | `memory-local` |
 

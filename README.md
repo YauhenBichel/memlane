@@ -77,7 +77,7 @@ called `global` gets `global-repo`.
 One fact per file. Frontmatter:
 
 | Key | Values | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `title` | text | Shown in the briefing and its index |
 | `sensitivity` | `cloud` | Required to be briefed. Missing or anything else counts as local |
 | `scope` | `global`, `project:<slug>` | Optional; the folder already says it |
@@ -93,7 +93,7 @@ also writes `title` and `permalink` itself.
 `memlane paths` prints the folders it uses. They follow XDG:
 
 | What | Where |
-|---|---|
+| --- | --- |
 | Config | `$XDG_CONFIG_HOME/memlane/` (default `~/.config/memlane/`) |
 | State (Basic Memory folders, quarantine, plans) | `$XDG_STATE_HOME/memlane/` (default `~/.local/state/memlane/`) |
 | Cache (the embedding model, hybrid search only) | `$XDG_CACHE_HOME/memlane/` (default `~/.cache/memlane/`) |
@@ -141,7 +141,7 @@ Basic Memory is AGPL-3.0, so memlane never imports it: it runs the `bm` program.
 gets its own Basic Memory config folder and database:
 
 | Config folder | Project | Used by |
-|---|---|---|
+| --- | --- | --- |
 | `~/.local/state/memlane/bm/cloud/` | `memory` | the plugin's MCP server, for Claude |
 | `~/.local/state/memlane/bm/local/` | `memory-local` | local models and your own use |
 
@@ -185,10 +185,15 @@ which file goes to which scope, duplicates to merge, and files it refuses becaus
 something. It changes nothing and never writes inside the source folder. The plan contains your
 facts, so keep it private. Applying a plan comes in a later release.
 
+Claude Code names these folders after the project's path. When that path no longer exists or is not
+a git repository, the plan marks the folder's project facts `unscoped` (they would go to an inbox that
+is never briefed). Map such folders to a slug under `[folders]` in `scopes.toml` and run the plan
+again.
+
 ## Commands
 
 | Command | What it does |
-|---|---|
+| --- | --- |
 | `memlane init [--root DIR] [--with basic-memory] [--hybrid-search] [--yes]` | Create the store, its git repositories and config |
 | `memlane doctor [--bm]` | Paths, counts, scan results, Basic Memory checks |
 | `memlane brief [--hook] [--cwd DIR]` | The briefing for a folder |

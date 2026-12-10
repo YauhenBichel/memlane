@@ -3,7 +3,7 @@
 What the tests cannot show yet, and who checks it.
 
 | Point | Status | Who |
-|---|---|---|
+| --- | --- | --- |
 | Basic Memory's `default_search_type` setting takes effect in its MCP search tool | Unverified; set by `init`, not observed in a session | Owner, clean-account test |
 | RAM per session: about 230 MB (text) and 430 MB (hybrid) | Figures from the P0 research, not re-measured | Owner |
 | The plugin's `.mcp.json` and hook in a real install, and whether the launcher finds `memlane` on the PATH Claude Code passes | Tested with a fake PATH in `tests/test_launcher.py` only | Owner, clean-account test |
