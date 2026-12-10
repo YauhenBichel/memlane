@@ -1,4 +1,4 @@
-# Open points for 0.1.0 to 0.4.0
+# Open points for 0.1.0 to 0.5.0
 
 What the tests cannot show yet, and who checks it.
 
@@ -21,3 +21,6 @@ What the tests cannot show yet, and who checks it.
 | Review on a real migrated store: useful candidates, sensible proposals, one commit per project | Tested with a synthetic store built by `migrate.make_plan` and a fake llm-harness only; waits for `migrate --apply` | Owner, after `migrate --apply` |
 | Users with the `openai` profile (Ollama) cannot review local facts with a model | By design: local facts go only to a locked llm-harness route; `--no-model` still lists them | Owner, decide if a local-only profile check is wanted |
 | Publishing 0.4.0 to PyPI | Same publisher, tag `memlane--v0.4.0` | Owner |
+| `migrate --apply` on a real plan: notes land in the right scope, originals untouched, `--verify` passes, a second run writes nothing | Tested with synthetic source folders only | Owner, real apply |
+| Claude Code's `autoMemoryDirectory` pointed at the store's `memory/inbox/claude/` (M8) | A setting in the owner's Claude Code config, not code | Owner |
+| Publishing 0.5.0 to PyPI | Same publisher, tag `memlane--v0.5.0` | Owner |

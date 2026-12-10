@@ -99,6 +99,14 @@ router). Do not point `[model]` at one.
   changed. Deleted and merged-away notes are quarantined, not removed. `rescope` only moves a fact to
   global or to the project it came from.
 
+## The migration
+
+`memlane migrate --apply` (0.5.0) sends nothing to any model. It opens the source files for reading
+only and hashes each one again before use, so a file that changed since the plan is skipped. Every
+note is scanned before it is written, refused facts are never written, a merge group with a local
+fact stays local, and an existing different note is never overwritten. Its output names local facts
+by entry number only. The plan files hold your facts; keep them private.
+
 ## Network
 
 Apart from the observer's model above, memlane sends nothing over the network. Installing Basic Memory downloads about 376 MB of
