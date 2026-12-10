@@ -1,4 +1,4 @@
-"""config.toml: the store's place, the briefing budget, extra scan rules, integrations."""
+"""config.toml: the store's place, the briefing budget, extra scan rules, the model, integrations."""
 
 from __future__ import annotations
 
@@ -33,6 +33,35 @@ class BriefBudget:
         return self.global_chars + self.project_chars + self.index_chars + self.preamble_chars
 
 
+MODEL_PROFILES = ("openai", "llm-harness")
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """`[model]`: the OpenAI-compatible server the observer uses (design 10.4). No default model."""
+
+    profile: str = "openai"
+    url: str = ""
+    name: str = ""
+    trusted_remote: bool = False
+    timeout_s: float = 30.0
+
+    @property
+    def configured(self) -> bool:
+        # The llm-harness profile names its own model (llm-harness/local-only).
+        return bool(self.url) and (bool(self.name) or self.profile == "llm-harness")
+
+
+@dataclass(frozen=True)
+class ObserveConfig:
+    """`[observe]`: where context-handoff keeps its session notes, and the marker caps (design 7.2)."""
+
+    handoff_dir: Path | None = None
+    max_per_run: int = 3
+    max_age_days: int = 30
+    max_markers: int = 50
+
+
 @dataclass(frozen=True)
 class Config:
     store: Path
@@ -47,6 +76,8 @@ class Config:
     llm_harness_rules: str = ""
     claude_projects: Path | None = None
     scopes: Mapping[str, Any] = field(default_factory=dict)
+    model: ModelConfig = field(default_factory=ModelConfig)
+    observe: ObserveConfig = field(default_factory=ObserveConfig)
 
     @property
     def config_file(self) -> Path:
@@ -116,6 +147,50 @@ def _bm_search(bm: Mapping[str, Any]) -> str:
     return search
 
 
+def _model(raw: Mapping[str, Any], env: Mapping[str, str]) -> ModelConfig:
+    if not isinstance(raw, Mapping):
+        raise ConfigError("[model] must be a table")
+    profile = str(raw.get("profile", "openai"))
+    if profile not in MODEL_PROFILES:
+        raise ConfigError('[model] profile must be "openai" or "llm-harness"')
+    trusted = raw.get("trusted_remote", False)
+    if not isinstance(trusted, bool):
+        raise ConfigError("[model] trusted_remote must be true or false")
+    timeout = raw.get("timeout_s", 30)
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 600:
+        raise ConfigError("[model] timeout_s must be a number of seconds between 0 and 600")
+    return ModelConfig(
+        profile=profile,
+        url=str(env.get("MEMLANE_MODEL_URL") or raw.get("url") or "").strip(),
+        name=str(env.get("MEMLANE_MODEL") or raw.get("name") or "").strip(),
+        trusted_remote=trusted,
+        timeout_s=float(timeout),
+    )
+
+
+def _positive(raw: Mapping[str, Any], name: str, default: int) -> int:
+    value = raw.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ConfigError(f"[observe] {name} must be a positive integer")
+    return value
+
+
+def _observe(raw: Mapping[str, Any], env: Mapping[str, str]) -> ObserveConfig:
+    if not isinstance(raw, Mapping):
+        raise ConfigError("[observe] must be a table")
+    handoff = str(raw.get("handoff_dir") or "")
+    return ObserveConfig(
+        handoff_dir=(
+            paths.expand(handoff, env)
+            if handoff
+            else paths.home(env) / ".claude" / "context-handoff" / "sessions"
+        ),
+        max_per_run=_positive(raw, "max_per_run", 3),
+        max_age_days=_positive(raw, "max_age_days", 30),
+        max_markers=_positive(raw, "max_markers", 50),
+    )
+
+
 def load(env: Mapping[str, str] | None = None) -> Config:
     env = os.environ if env is None else env
     cdir = paths.config_dir(env)
@@ -136,6 +211,8 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         llm_harness_rules=str(harness_rules),
         claude_projects=_claude_projects(raw, env),
         scopes=_read_toml(cdir / "scopes.toml"),
+        model=_model(raw.get("model") or {}, env),
+        observe=_observe(raw.get("observe") or {}, env),
     )
 
 
@@ -169,4 +246,22 @@ search = "{search}"
 [llm_harness]
 # Optional. A path to llm-harness's rules/ruleset.v1.json; doctor warns when its privacy rules differ.
 rules = ""
+
+[observe]
+# The observer summarises finished sessions from context-handoff's notes into history/ (local model only).
+# handoff_dir = "~/.claude/context-handoff/sessions"
+max_per_run = 3
+max_age_days = 30     # older pending sessions are dropped
+max_markers = 50      # and so are the oldest beyond this many
+
+# The observer's model: any OpenAI-compatible server on this machine. No default; nothing is downloaded.
+# `memlane init --model` looks for Ollama, LM Studio, llama.cpp and llm-harness on their usual ports.
+# Paid API hosts are always refused, and any host that is not this machine unless trusted_remote = true.
+# A proxy on this machine that forwards to a cloud API cannot be detected: do not point memlane at one.
+# [model]
+# profile = "openai"            # or "llm-harness" (model llm-harness/local-only, a locked local route)
+# url = "http://127.0.0.1:11434/v1"
+# name = "qwen3:8b"
+# trusted_remote = false
+# timeout_s = 30
 '''

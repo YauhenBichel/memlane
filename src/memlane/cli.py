@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, brief, config, doctor, init, migrate, paths
+from . import __version__, brief, config, doctor, init, migrate, observe, paths
 from .scan import Finding, Scanner, quarantine
 from .store import iter_md
 
@@ -121,6 +121,72 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
+# --- observe ---------------------------------------------------------------------------------
+
+
+def _observe_mark(args: argparse.Namespace, data: dict[str, Any]) -> str:
+    cfg = config.load()
+    session = args.session or str(data.get("session_id") or "")
+    cwd = args.cwd or str(data.get("cwd") or os.getcwd())
+    marked = observe.mark(cfg, session, cwd, args.agent)
+    return (
+        f"marked {marked.name}" if marked else "nothing to mark (no session id, or context-handoff missing)"
+    )
+
+
+def _detach(cfg: config.Config) -> str:
+    """Start `memlane observe --pending` in its own session and return at once (no daemon: it ends)."""
+    log = observe.observe_dir(cfg) / "last-run.log"
+    paths.make_private_dir(log.parent)
+    fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        subprocess.Popen(  # noqa: S603 - our own interpreter and module
+            [sys.executable, "-m", "memlane", "observe", "--pending"],
+            stdin=subprocess.DEVNULL,
+            stdout=fd,
+            stderr=fd,
+            start_new_session=True,
+            close_fds=True,
+        )
+    finally:
+        os.close(fd)
+    return f"observer started; log {log}"
+
+
+def _observe_pending(args: argparse.Namespace) -> tuple[int, str]:
+    cfg = config.load()
+    if args.detach:
+        if not observe.markers(cfg):
+            return 0, "nothing pending"
+        return 0, _detach(cfg)
+    result = observe.run_pending(cfg, _scanner(cfg), max_n=args.max)
+    lines = [f"observe: {result.status}" + (f" ({result.message})" if result.message else "")]
+    lines += [f"wrote {path}" for path in result.written]
+    lines.append(f"skipped {result.skipped}, proposed {result.proposed}, pending {result.pending}")
+    return (0 if result.status in ("ok", "idle", "off", "busy", "offline") else 1), "\n".join(lines)
+
+
+def cmd_observe(args: argparse.Namespace) -> int:
+    if not args.hook:
+        if args.mark:
+            print(_observe_mark(args, {}))
+            return 0
+        code, text = _observe_pending(args)
+        print(text)
+        return code
+    # Hook mode: one JSON object, exit 0, never a failed session start or end.
+    try:
+        data = _hook_input()
+        if args.mark:
+            _observe_mark(args, data)
+        else:
+            _observe_pending(args)
+    except Exception:  # noqa: BLE001, S110 - a hook must never fail the session; doctor shows the state
+        pass
+    print(json.dumps({"suppressOutput": True}))
+    return 0
+
+
 # --- the rest --------------------------------------------------------------------------------
 
 
@@ -130,7 +196,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         env["MEMLANE_HOME"] = str(Path(args.root).expanduser().resolve())
     cfg = config.load(env)
     return init.run(
-        cfg, yes=args.yes, with_bm="basic-memory" in (args.with_ or []), hybrid_search=args.hybrid_search
+        cfg,
+        yes=args.yes,
+        with_bm="basic-memory" in (args.with_ or []),
+        hybrid_search=args.hybrid_search,
+        with_model=args.model,
     )
 
 
@@ -140,7 +210,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def cmd_migrate(args: argparse.Namespace) -> int:
     if not args.plan:
-        print("memlane migrate: only --plan exists in 0.1.0 (--apply comes in 0.2.0)", file=sys.stderr)
+        print(
+            "memlane migrate: only --plan exists so far (--apply comes in a later release)", file=sys.stderr
+        )
         return 2
     cfg = config.load()
     source = Path(args.source).expanduser() if args.source else cfg.claude_projects
@@ -199,6 +271,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Basic Memory: semantic search (about 430 MB RAM per session instead of 230 MB)",
     )
+    p.add_argument(
+        "--model", action="store_true", help="find a model server on this machine for the observer"
+    )
     p.set_defaults(func=cmd_init)
 
     p = sub.add_parser("doctor", help="show paths, store counts and problems")
@@ -225,6 +300,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--source", help="Claude Code's projects folder (default ~/.claude/projects)")
     p.add_argument("--out", help="where the plan goes (default: <state>/migrate)")
     p.set_defaults(func=cmd_migrate)
+
+    p = sub.add_parser("observe", help="summarise finished sessions into history/ with a local model")
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--mark", action="store_true", help="mark a finished session as pending (SessionEnd)")
+    group.add_argument(
+        "--pending", action="store_true", help="summarise up to 3 pending sessions, oldest first"
+    )
+    p.add_argument("--detach", action="store_true", help="with --pending: run in the background and return")
+    p.add_argument("--hook", action="store_true", help="Claude Code hook mode (reads stdin, always exit 0)")
+    p.add_argument("--session", help="with --mark: the session id (default: from the hook input)")
+    p.add_argument("--cwd", help="with --mark: the session's folder (default: from the hook input)")
+    p.add_argument(
+        "--agent",
+        choices=list(observe.AGENTS),
+        default="claude-code",
+        help="claude-code (history in memory/) or local (a local-model session: history in memory-local/)",
+    )
+    p.add_argument("--max", type=int, default=None, help="with --pending: at most this many sessions")
+    p.set_defaults(func=cmd_observe)
 
     p = sub.add_parser("mcp", help="run Basic Memory's MCP server, locked to one project")
     p.add_argument(
