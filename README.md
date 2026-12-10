@@ -190,6 +190,10 @@ a git repository, the plan marks the folder's project facts `unscoped` (they wou
 is never briefed). Map such folders to a slug under `[folders]` in `scopes.toml` and run the plan
 again.
 
+`user` and `feedback` facts become global unless the fact names its own project (its folder's slug,
+case-insensitive, slugs of three characters or more): naming some other project does not keep a fact
+in its folder's project. The same fact found in two or more folders is always global.
+
 ## Commands
 
 | Command | What it does |
