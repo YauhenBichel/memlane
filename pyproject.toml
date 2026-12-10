@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE", "NOTICE", "src/memlane/rules/LICENSE.llm-harness"]
 requires-python = ">=3.10"
 authors = [{ name = "Yauhen Bichel" }]
-# TODO(row 148): P0 checks the detect-secrets licence (expected Apache-2.0) before 0.1.0 is published.
+# detect-secrets is Apache-2.0 (checked from its LICENSE file in P0, row 148).
 dependencies = [
     "detect-secrets>=1.5,<2",
     "tomli>=2.0; python_version < '3.11'",
