@@ -95,7 +95,10 @@ def test_scopes_duplicates_and_targets(source: Path) -> None:
     build = by[("-work-shop", "build.md")]
     assert near.group == build.group >= 0  # near duplicate (difflib >= 0.9)
     assert build.scope == "project:shop"
-    assert by[("-gone-place", "orphan.md")].scope == "global"
+    orphan = by[("-gone-place", "orphan.md")]  # a project fact whose repo is gone never turns global
+    assert orphan.scope == migrate.UNSCOPED
+    assert orphan.target == "memory/inbox/unscoped/orphan.md"
+    assert plan.counts()["unscoped_facts"] == 1
     token = by[("-work-shop", "token.md")]
     assert token.refused and not token.target
     targets = [e.target for e in plan.entries if e.target and not e.target.startswith("(")]
@@ -170,3 +173,20 @@ def test_fact_line_hashes_feed_the_guard(
     leaked = "The shop service builds with make all and serves on port 8080."
     assert checker.check_line("README.md", 1, leaked)
     assert not checker.check_line("README.md", 1, "A completely different sentence of text.")
+
+
+def test_feedback_from_an_unknown_folder_is_global(tmp_path: Path) -> None:
+    projects = tmp_path / "projects"
+    _fact(projects / "-gone-place" / "memory", "tone", "Answer in short plain sentences.", kind="feedback")
+    plan = migrate.make_plan(
+        projects, scan.Scanner(use_detect_secrets=False), {}, migrate.FolderDecoder(tmp_path / "root")
+    )
+    assert plan.entries[0].scope == "global"
+    assert plan.counts()["unscoped_facts"] == 0
+
+
+def test_near_duplicates_compare_words() -> None:
+    a = "the shop service builds with make all and serves on port 8080".split()
+    assert migrate._similar(a, a[:-1] + ["8081"])
+    assert not migrate._similar(a, "the cafe app deploys with helm and listens on port 9000 today".split())
+    assert not migrate._similar([], a)

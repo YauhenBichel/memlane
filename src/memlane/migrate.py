@@ -32,6 +32,9 @@ from .scan import Scanner
 NEAR_RATIO = 0.9
 MIN_FACT_LINE = 24  # the same as tools/privacy_guard.py
 GLOBAL_TYPES = ("user", "feedback")
+# Scope of a project or reference fact whose folder maps to no git root (moved, deleted, not a
+# repository). It must not become global: the owner maps the folder in scopes.toml [folders].
+UNSCOPED = "unscoped"
 _LINK = re.compile(r"\]\(([^)#\s]+\.md)\)")
 _ENCODE = re.compile(r"[^A-Za-z0-9]")
 
@@ -76,6 +79,7 @@ class Plan:
             "facts": len(facts),
             "scopes": len(scopes_),
             "global_facts": sum(1 for e in facts if e.scope == "global" and not e.refused),
+            "unscoped_facts": sum(1 for e in facts if e.scope == UNSCOPED and not e.refused),
             "merge_groups": len(self.groups),
             "merged_away": merged,
             "refused": sum(1 for e in facts if e.refused),
@@ -219,7 +223,12 @@ class _UnionFind:
             self.parent[max(ra, rb)] = min(ra, rb)
 
 
-def _similar(a: str, b: str) -> bool:
+def _similar(a: list[str], b: list[str]) -> bool:
+    """difflib ratio >= NEAR_RATIO over words, not characters.
+
+    Over characters with autojunk off, ratio() is quadratic in the body length: about 150 s for
+    600 real facts. Over words it is the same measure on sequences five to six times shorter.
+    """
     la, lb = len(a), len(b)
     if not la or not lb or min(la, lb) / max(la, lb) < NEAR_RATIO:
         return False
@@ -228,7 +237,7 @@ def _similar(a: str, b: str) -> bool:
 
 
 def group_duplicates(idx: list[int], entries: list[Entry], bodies: list[str]) -> dict[int, list[int]]:
-    """Merge groups among the facts `idx`: same body, same name, or bodies at least 90% alike."""
+    """Merge groups among the facts `idx`: same body, same name, or bodies at least 90% alike (by words)."""
     uf = _UnionFind(len(entries))
     first: dict[tuple[str, str], int] = {}
     for i in idx:
@@ -238,7 +247,7 @@ def group_duplicates(idx: list[int], entries: list[Entry], bodies: list[str]) ->
                     uf.union(first[key], i)
                 else:
                     first[key] = i
-    norm = {i: normalize_body(bodies[i]) for i in idx}
+    norm = {i: normalize_body(bodies[i]).split() for i in idx}
     ordered = sorted(idx, key=lambda i: len(norm[i]))
     for pos, i in enumerate(ordered):  # sorted by length, so the inner loop stops early
         for j in ordered[pos + 1 :]:
@@ -271,7 +280,7 @@ def assign_scopes(
         e.group = g if g is not None else -1
         folders = {entries[j].folder for j in groups[g]} if g is not None else {e.folder}
         if not e.slug:
-            e.scope = "global"
+            e.scope = "global" if e.type in GLOBAL_TYPES else UNSCOPED
         elif e.type in GLOBAL_TYPES and (len(folders) > 1 or not _mentions_any(bodies[i], slugs)):
             e.scope = "global"
         else:
@@ -292,7 +301,10 @@ def assign_targets(entries: list[Entry], groups: dict[int, list[int]]) -> None:
         if e.group >= 0 and groups[e.group][0] != i:
             e.target = f"(merged into #{groups[e.group][0]})"
             continue
-        folder = "global" if e.scope == "global" else "projects/" + e.scope.partition(":")[2]
+        if e.scope == UNSCOPED:
+            folder = "inbox/unscoped"  # never briefed: brief reads only global/ and projects/
+        else:
+            folder = "global" if e.scope == "global" else "projects/" + e.scope.partition(":")[2]
         stem = _file_slug(e.name)
         target = f"memory/{folder}/{stem}.md"
         n = 2
@@ -356,6 +368,10 @@ def render_md(plan: Plan) -> str:
         "## Counts",
         "",
         *(f"- {k}: {v}" for k, v in c.items()),
+        "",
+        "Facts with scope `unscoped` come from folders that map to no git root. Map those folders to a",
+        "slug in scopes.toml under [folders] and run the plan again; until then they go to an inbox",
+        "that is never briefed.",
         "",
         "## Facts",
         "",
