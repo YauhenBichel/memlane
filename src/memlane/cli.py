@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import __version__, brief, config, doctor, init, migrate, observe, paths, review
+from . import __version__, brief, config, doctor, init, migrate, migrate_apply, observe, paths, review
 from .scan import Finding, Scanner, quarantine
 from .store import iter_md
 
@@ -263,13 +263,31 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return doctor.run(config.load(), call_bm=args.bm)
 
 
-def cmd_migrate(args: argparse.Namespace) -> int:
-    if not args.plan:
-        print(
-            "memlane migrate: only --plan exists so far (--apply comes in a later release)", file=sys.stderr
-        )
-        return 2
-    cfg = config.load()
+def _migrate_apply(args: argparse.Namespace, cfg: config.Config) -> int:
+    result = migrate_apply.apply(cfg, Path(args.apply).expanduser(), _scanner(cfg), dry_run=args.dry_run)
+    for line in result.lines + result.commits:
+        print(line)
+    for key, value in sorted(result.counts.items()):
+        print(f"{key}: {value}", file=sys.stderr)
+    if result.status != "ok":
+        print(f"memlane migrate: {result.status}: {result.message}", file=sys.stderr)
+        return 2 if result.status == "error" else 1
+    if not args.dry_run:
+        print(f"next: memlane migrate --verify {args.apply}", file=sys.stderr)
+    return 0
+
+
+def _migrate_verify(args: argparse.Namespace, cfg: config.Config) -> int:
+    result = migrate_apply.verify(cfg, Path(args.verify).expanduser())
+    for line in result.lines:
+        print(line)
+    for key, value in sorted(result.counts.items()):
+        print(f"{key}: {value}")
+    print("verify: ok" if result.ok else "verify: FAILED", file=sys.stderr)
+    return 0 if result.ok else 1
+
+
+def _migrate_plan(args: argparse.Namespace, cfg: config.Config) -> int:
     source = Path(args.source).expanduser() if args.source else cfg.claude_projects
     if source is None or not source.is_dir():
         print(f"memlane migrate: no Claude Code projects folder at {source}", file=sys.stderr)
@@ -283,6 +301,21 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         print(f"wrote {path}")
     print("The plan quotes your facts: keep it out of any repository.", file=sys.stderr)
     return 0
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    if not (args.plan or args.apply or args.verify):
+        print("memlane migrate: give --plan, --apply PLAN.json or --verify PLAN.json", file=sys.stderr)
+        return 2
+    if args.dry_run and not args.apply:
+        print("memlane migrate: --dry-run goes with --apply", file=sys.stderr)
+        return 2
+    cfg = config.load()
+    if args.apply:
+        return _migrate_apply(args, cfg)
+    if args.verify:
+        return _migrate_verify(args, cfg)
+    return _migrate_plan(args, cfg)
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
@@ -350,8 +383,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("paths", nargs="*", help="files or folders to scan (report only)")
     p.set_defaults(func=cmd_scan)
 
-    p = sub.add_parser("migrate", help="plan the move of Claude Code's auto-memory into the store")
-    p.add_argument("--plan", action="store_true", help="write a plan; read-only")
+    p = sub.add_parser("migrate", help="move Claude Code's auto-memory into the store: plan, apply, verify")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--plan", action="store_true", help="write a plan; read-only")
+    group.add_argument(
+        "--apply", metavar="PLAN.json", help="write the plan's notes into the store; the source is only read"
+    )
+    group.add_argument(
+        "--verify", metavar="PLAN.json", help="check the store and the originals against the plan"
+    )
+    p.add_argument("--dry-run", action="store_true", help="with --apply: say what would be written")
     p.add_argument("--source", help="Claude Code's projects folder (default ~/.claude/projects)")
     p.add_argument("--out", help="where the plan goes (default: <state>/migrate)")
     p.set_defaults(func=cmd_migrate)
