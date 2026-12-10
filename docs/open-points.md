@@ -1,4 +1,4 @@
-# Open points for 0.1.0 to 0.3.0
+# Open points for 0.1.0 to 0.4.0
 
 What the tests cannot show yet, and who checks it.
 
@@ -16,5 +16,8 @@ What the tests cannot show yet, and who checks it.
 | Observer, Ollama on a machine without yserver | Tested with a fake OpenAI-compatible server only | Owner |
 | The SessionEnd hook fires and the detached run survives the session start that launched it | Hook wiring tested; the background process is not run in tests | Owner, clean-account test |
 | Quality of history notes from small local models (does a 1-8B model keep to the JSON schema?) | Bad answers are skipped and counted; the rate is unknown | Owner |
-| The review queue (`<state>/review/queue.jsonl`) has no reader yet | The review command comes in a later release | Next release |
+| The review queue (`<state>/review/queue.jsonl`) has no reader yet | Done in 0.4.0: `review propose` turns queued facts into `add` proposals | Done |
 | Publishing 0.3.0 to PyPI | Same publisher, tag `memlane--v0.3.0` | Owner |
+| Review on a real migrated store: useful candidates, sensible proposals, one commit per project | Tested with a synthetic store built by `migrate.make_plan` and a fake llm-harness only; waits for `migrate --apply` | Owner, after `migrate --apply` |
+| Users with the `openai` profile (Ollama) cannot review local facts with a model | By design: local facts go only to a locked llm-harness route; `--no-model` still lists them | Owner, decide if a local-only profile check is wanted |
+| Publishing 0.4.0 to PyPI | Same publisher, tag `memlane--v0.4.0` | Owner |

@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import __version__, bm, model, observe, paths, privacy, state, store
+from . import __version__, bm, model, observe, paths, privacy, review, state, store
 from .config import Config
 from .scan import detect_secrets_available
 
@@ -250,6 +250,13 @@ def check_observe(cfg: Config, r: Report) -> None:
     queued = observe.read_jsonl(observe.queue_file(cfg))
     if queued:
         r.info(f"{len(queued)} fact proposal(s) in {observe.queue_file(cfg)} wait for review")
+    last = review.last_review(cfg)
+    if last is None:
+        r.info("no review yet: `memlane review propose` (or `--no-model` to list candidates)")
+    elif last[1] < 0:
+        r.warn(f"review {last[0]} cannot be read")
+    else:
+        r.info(f"last review {last[0]}: {last[1]} proposal(s) still open")
 
 
 def run(cfg: Config, call_bm: bool = False, out: Out = print, runner: bm.Runner = bm.run) -> int:

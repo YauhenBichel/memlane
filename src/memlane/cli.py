@@ -7,10 +7,11 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
-from . import __version__, brief, config, doctor, init, migrate, observe, paths
+from . import __version__, brief, config, doctor, init, migrate, observe, paths, review
 from .scan import Finding, Scanner, quarantine
 from .store import iter_md
 
@@ -187,6 +188,60 @@ def cmd_observe(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- review --------------------------------------------------------------------------------
+
+
+def _review_propose(args: argparse.Namespace, cfg: config.Config) -> int:
+    if args.no_model:
+        found = review.find_candidates(review.load_facts(cfg), time.time())
+        for line in review.candidate_lines(found):
+            print(line)
+        queued = len(observe.read_jsonl(observe.queue_file(cfg)))
+        print(f"{len(found)} candidate(s); {queued} queued proposal(s) from the observer", file=sys.stderr)
+        return 0
+    result = review.propose(cfg, _scanner(cfg))
+    for reason, count in sorted(result.dropped.items()):
+        print(f"not proposed: {count} x {reason}", file=sys.stderr)
+    if result.status == "ok":
+        print(f"{result.proposals} proposal(s) from {len(result.candidates)} candidate(s)")
+        print(f"wrote {result.path} and {result.path.with_suffix('.md') if result.path else ''}")
+        print("next: `memlane review show`, then `memlane review apply --accept N,... --reject N,...`")
+        return 0
+    print(f"memlane review: {result.status}: {result.message}", file=sys.stderr)
+    return 0 if result.status == "idle" else 1
+
+
+def _review_show(args: argparse.Namespace, cfg: config.Config) -> int:
+    path = review.find_review(cfg, args.review)
+    if path is None:
+        print("memlane review: no such review; run `memlane review propose`", file=sys.stderr)
+        return 1
+    print(review.render_md(review.load(path), include_local=args.include_local), end="")
+    return 0
+
+
+def _review_apply(args: argparse.Namespace, cfg: config.Config) -> int:
+    try:
+        accept = review.parse_numbers(args.accept)
+        reject = review.parse_numbers(args.reject)
+    except ValueError as exc:
+        print(f"memlane review: {exc}", file=sys.stderr)
+        return 2
+    result = review.apply(cfg, _scanner(cfg), accept, reject, name=args.review, dry_run=args.dry_run)
+    for line in result.lines + result.commits:
+        print(line)
+    if result.status != "ok":
+        print(f"memlane review: {result.status}: {result.message}", file=sys.stderr)
+        return 2 if result.status == "error" else 1
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    cfg = config.load()
+    action = {"propose": _review_propose, "show": _review_show, "apply": _review_apply}[args.review_command]
+    return action(args, cfg)
+
+
 # --- the rest --------------------------------------------------------------------------------
 
 
@@ -319,6 +374,36 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--max", type=int, default=None, help="with --pending: at most this many sessions")
     p.set_defaults(func=cmd_observe)
+
+    p = sub.add_parser(
+        "review", help="find stale facts, let a local model propose fixes, apply what you accept"
+    )
+    review_sub = p.add_subparsers(dest="review_command", metavar="ACTION", required=True)
+    q = review_sub.add_parser(
+        "propose", help="find candidates and ask the model; writes <state>/review/<date>.md"
+    )
+    q.add_argument(
+        "--no-model",
+        action="store_true",
+        help="only list the candidates found without a model (paths, reasons)",
+    )
+    q.set_defaults(func=cmd_review)
+    q = review_sub.add_parser("show", help="print a review (default: the newest)")
+    q.add_argument("--review", help="the review's name, like 2026-12-10 or 2026-12-10-2")
+    q.add_argument(
+        "--include-local",
+        action="store_true",
+        help="also print the text of local facts (keep it off in cloud sessions)",
+    )
+    q.set_defaults(func=cmd_review)
+    q = review_sub.add_parser(
+        "apply", help="apply accepted proposals, remember rejected ones; one git commit"
+    )
+    q.add_argument("--accept", help="proposal numbers to apply, like 1,4")
+    q.add_argument("--reject", help="proposal numbers not to propose again for 90 days, like 2")
+    q.add_argument("--review", help="the review's name (default: the newest)")
+    q.add_argument("--dry-run", action="store_true", help="say what would change; change nothing")
+    q.set_defaults(func=cmd_review)
 
     p = sub.add_parser("mcp", help="run Basic Memory's MCP server, locked to one project")
     p.add_argument(

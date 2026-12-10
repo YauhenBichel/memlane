@@ -9,6 +9,7 @@ Code's auto-memory files use a flat subset: `key: value` lines, quoted strings,
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 _BLOCK = ("|", "|-", "|+", ">", ">-", ">+")
@@ -119,3 +120,46 @@ def get(meta: dict[str, Any], key: str) -> Any:
     if isinstance(nested, dict):
         return nested.get(key)
     return None
+
+
+_PLAIN = re.compile(r"^[A-Za-z0-9][\w .:/@+-]*$")
+
+
+def render_value(value: str) -> str:
+    """A scalar as `parse` reads it back: plain when that is safe, else a JSON-quoted string."""
+    plain = _PLAIN.match(value) and value.lower() not in _KEYWORDS and " #" not in value
+    return value if plain and value == value.strip() else json.dumps(value)
+
+
+def set_fields(text: str, fields: dict[str, str]) -> str:
+    """Set top-level keys, keeping every other line as it was; adds a frontmatter block when there is none.
+
+    A key that has indented lines under it (a list, a mapping, a block scalar) loses them: the new value
+    is one scalar line.
+    """
+    fm, body = split(text)
+    lines = list(fm) if fm is not None else []
+    if fm is None:
+        body = text
+    todo = dict(fields)
+    out: list[str] = []
+    skipping = False
+    for raw in lines:
+        if skipping and (raw[:1] in (" ", "\t") or not raw.strip()):
+            continue
+        skipping = False
+        key = raw.partition(":")[0].strip() if raw[:1] not in (" ", "\t", "#") else ""
+        if key in todo:
+            out.append(f"{key}: {render_value(todo.pop(key))}")
+            skipping = True
+            continue
+        out.append(raw)
+    out += [f"{key}: {render_value(value)}" for key, value in todo.items()]
+    return "\n".join(["---", *out, "---"]) + "\n" + body
+
+
+def replace_body(text: str, body: str) -> str:
+    """The same frontmatter block, with a new body."""
+    fm, _ = split(text)
+    head = "\n".join(["---", *fm, "---"]) + "\n" if fm is not None else ""
+    return head + body.strip() + "\n"
