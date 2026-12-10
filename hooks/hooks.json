@@ -1,5 +1,5 @@
 {
-  "description": "Brief each new or cleared session with a few cloud-safe facts from the memlane store (at most 6,000 characters)",
+  "description": "Brief each new or cleared session with a few cloud-safe facts from the memlane store (at most 6,000 characters); mark finished sessions for the local observer and summarise pending ones in the background",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,22 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/memlane-run\" brief --hook",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/memlane-run\" observe --pending --detach --hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/memlane-run\" observe --mark --hook",
             "timeout": 10
           }
         ]

@@ -185,6 +185,48 @@ def test_feedback_from_an_unknown_folder_is_global(tmp_path: Path) -> None:
     assert plan.counts()["unscoped_facts"] == 0
 
 
+def _scope_of(tmp_path: Path, folder: str, body: str) -> str:
+    """Scope of one feedback fact in `folder`, with two made-up repos `alpha` and `bravo`."""
+    root = tmp_path / "root"
+    for repo in ("work/alpha", "work/bravo"):
+        (root / repo / ".git").mkdir(parents=True, exist_ok=True)
+    projects = tmp_path / "projects"
+    _fact(projects / folder / "memory", "tone", body, kind="feedback")
+    plan = migrate.make_plan(
+        projects, scan.Scanner(use_detect_secrets=False), {}, migrate.FolderDecoder(root)
+    )
+    return plan.entries[0].scope
+
+
+def test_feedback_naming_only_another_project_is_global(tmp_path: Path) -> None:
+    assert _scope_of(tmp_path, "-work-alpha", "In BRAVO, run the linter before every commit.") == "global"
+
+
+def test_feedback_naming_its_own_project_stays_with_it(tmp_path: Path) -> None:
+    body = "In Alpha (and bravo), run the linter before every commit."
+    assert _scope_of(tmp_path, "-work-alpha", body) == "project:alpha"
+
+
+def test_short_slugs_never_count_as_a_mention() -> None:
+    assert not migrate._mentions("the ui must stay quiet", "ui")
+    assert migrate._mentions("the Alpha ui", "alpha")
+
+
+def test_a_merge_group_across_folders_is_global_even_when_it_names_the_project(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    for repo in ("work/alpha", "work/bravo"):
+        (root / repo / ".git").mkdir(parents=True)
+    projects = tmp_path / "projects"
+    body = "In alpha, run the linter before every commit and keep commits small."
+    _fact(projects / "-work-alpha" / "memory", "lint", body, kind="feedback")
+    _fact(projects / "-work-bravo" / "memory", "lint", body, kind="feedback")
+    plan = migrate.make_plan(
+        projects, scan.Scanner(use_detect_secrets=False), {}, migrate.FolderDecoder(root)
+    )
+    assert len({e.group for e in plan.entries}) == 1 and plan.entries[0].group >= 0
+    assert {e.scope for e in plan.entries} == {"global"}
+
+
 def test_near_duplicates_compare_words() -> None:
     a = "the shop service builds with make all and serves on port 8080".split()
     assert migrate._similar(a, a[:-1] + ["8081"])

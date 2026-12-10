@@ -264,14 +264,19 @@ def group_duplicates(idx: list[int], entries: list[Entry], bodies: list[str]) ->
 # --- scope and target ------------------------------------------------------------------------
 
 
-def _mentions_any(text: str, slugs: Iterable[str]) -> bool:
-    low = text.lower()
-    return any(s and len(s) > 2 and s.lower() in low for s in slugs)
+def _mentions(text: str, slug: str) -> bool:
+    """True when `text` names `slug` (case-insensitive); slugs of 1-2 characters never match."""
+    return len(slug) > 2 and slug.lower() in text.lower()
 
 
-def assign_scopes(
-    entries: list[Entry], bodies: list[str], groups: dict[int, list[int]], slugs: set[str]
-) -> None:
+def assign_scopes(entries: list[Entry], bodies: list[str], groups: dict[int, list[int]]) -> None:
+    """Give every fact a scope: global, project:<slug> or unscoped.
+
+    A user or feedback fact is global unless its body names its own project: the rule is
+    "own project only", so a mention of some other project does not keep it project-scoped.
+    A merge group that spans two or more folders is always global. Any other fact keeps its
+    folder's project, and a fact from a folder with no project is unscoped (never briefed).
+    """
     member_of = {i: g for g, ms in groups.items() for i in ms}
     for i, e in enumerate(entries):
         if not e.category.startswith("fact"):
@@ -281,7 +286,7 @@ def assign_scopes(
         folders = {entries[j].folder for j in groups[g]} if g is not None else {e.folder}
         if not e.slug:
             e.scope = "global" if e.type in GLOBAL_TYPES else UNSCOPED
-        elif e.type in GLOBAL_TYPES and (len(folders) > 1 or not _mentions_any(bodies[i], slugs)):
+        elif e.type in GLOBAL_TYPES and (len(folders) > 1 or not _mentions(bodies[i], e.slug)):
             e.scope = "global"
         else:
             e.scope = f"project:{e.slug}"
@@ -338,7 +343,7 @@ def make_plan(
         entries[i].refused = sorted(ids)  # code-gate: ignore[algorithm/sort-in-loop]
     clean = [i for i in facts if not entries[i].refused]
     groups = group_duplicates(clean, entries, bodies)
-    assign_scopes(entries, bodies, groups, {s for s in folders.values() if s})
+    assign_scopes(entries, bodies, groups)
     assign_targets(entries, groups)
     return Plan(str(source), created or time.strftime("%Y-%m-%d"), entries, folders, groups)
 
