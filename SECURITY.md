@@ -84,6 +84,21 @@ hold in code and in tests:
 memlane cannot tell when a server on this machine is a proxy that forwards to a cloud API (LiteLLM, a
 router). Do not point `[model]` at one.
 
+## The review
+
+`memlane review` (0.4.0) uses the same model rules as the observer, and adds:
+
+- Local facts are sent only with the `llm-harness` profile, after `/route/explain` says the route is
+  local and locked. With any other profile only cloud facts are sent.
+- A fact whose scan finds something is never sent, and neither is one longer than 6,000 characters.
+  Text the model proposes is scanned before it is written; a hit drops the proposal.
+- `review show` and `propose --no-model` never print a local fact's text unless you pass
+  `--include-local` to `show`. The review files under the state folder do hold that text, so they
+  are written with mode 600; keep them private.
+- `apply` checks each note's SHA-256 against the one recorded at proposal time and skips a note that
+  changed. Deleted and merged-away notes are quarantined, not removed. `rescope` only moves a fact to
+  global or to the project it came from.
+
 ## Network
 
 Apart from the observer's model above, memlane sends nothing over the network. Installing Basic Memory downloads about 376 MB of

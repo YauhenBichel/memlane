@@ -230,6 +230,29 @@ downloaded and nothing is picked for you. Two profiles:
 memlane cannot see through a proxy on this machine that forwards to a cloud API (LiteLLM, a router):
 do not point it at one.
 
+## Reviewing stale facts
+
+```bash
+memlane review propose            # find candidates, ask the model, write a review
+memlane review propose --no-model # just list the candidates and why; sends nothing
+memlane review show               # the newest review, numbered
+memlane review apply --accept 1,3 --reject 2
+```
+
+`propose` picks facts that look stale (not reviewed for a while and naming a version, date, port, path
+or count), facts whose `source` file changed, `unscoped` inbox facts, very short local facts and pairs
+of similar facts. It asks the observer's model what to do with them (keep, edit, merge, delete,
+rescope) and adds the facts the observer queued. Nothing in the store changes until you `apply`.
+
+`apply` changes only the proposals you accept and makes one git commit per store project it touched.
+A note you edited after the proposal is skipped, not overwritten. Deleted and merged-away notes go to
+quarantine under the state folder, not to the bin. Rejected proposals stay away for 90 days. Use
+`--dry-run` to see what would change.
+
+`show` hides the text of local facts unless you pass `--include-local`. Local facts are sent to a
+model only with the `llm-harness` profile and a local, locked route; with the `openai` profile the
+review covers cloud facts only.
+
 ## Moving Claude Code's auto-memory in
 
 ```bash
@@ -260,6 +283,7 @@ in its folder's project. The same fact found in two or more folders is always gl
 | `memlane scan [--staged \| --all] [PATH ...]` | Secrets and private data: path, line and rule id only |
 | `memlane migrate --plan [--source DIR] [--out DIR]` | Plan the move of Claude Code's auto-memory |
 | `memlane observe --mark \| --pending [--detach] [--max N]` | The observer: mark a finished session, or summarise pending ones |
+| `memlane review propose [--no-model] \| show [--review R] [--include-local] \| apply [--accept N] [--reject N] [--dry-run]` | Stale-fact review: propose, show, apply with one commit |
 | `memlane mcp [--project P] [--print-cmd]` | Basic Memory's MCP server, locked to one project |
 | `memlane reindex [--project P\|all] [--rebuild]` | Re-index Basic Memory |
 | `memlane paths` | Config, state and store paths as JSON |

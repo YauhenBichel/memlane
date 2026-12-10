@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/YauhenBichel/memlane/review.v1.schema.json",
+  "title": "memlane review answer, version 1",
+  "type": "object",
+  "required": ["proposals"],
+  "properties": {
+    "proposals": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["action", "ids"],
+        "properties": {
+          "action": {"enum": ["keep", "edit", "merge", "delete", "rescope"]},
+          "ids": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 12}},
+          "new_text": {"type": "string", "maxLength": 1000},
+          "scope": {"type": "string", "maxLength": 80},
+          "why": {"type": "string", "maxLength": 300}
+        }
+      }
+    }
+  }
+}
