@@ -48,6 +48,27 @@ def test_hook_without_memlane_exits_0(bare: dict[str, str]) -> None:
     assert "not installed" in json.loads(done.stdout)["systemMessage"]
 
 
+@pytest.mark.parametrize(
+    "args", [["observe", "--mark", "--hook"], ["observe", "--pending", "--detach", "--hook"]]
+)
+def test_observe_hooks_without_memlane_are_quiet(bare: dict[str, str], args: list[str]) -> None:
+    done = _run(args, bare, "{}")
+    assert done.returncode == 0
+    assert json.loads(done.stdout) == {"suppressOutput": True}
+
+
+def test_observe_without_hook_and_memlane_fails(bare: dict[str, str]) -> None:
+    assert _run(["observe", "--pending"], bare).returncode == 1
+
+
+def test_hooks_run_the_observer(tmp_path: Path) -> None:
+    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]
+    start = [h["command"] for h in hooks["SessionStart"][0]["hooks"]]
+    assert "observe --pending --detach --hook" in start[1]
+    (end,) = [h["command"] for group in hooks["SessionEnd"] for h in group["hooks"]]
+    assert "bin/memlane-run" in end and "observe --mark --hook" in end
+
+
 def _talk(args: list[str], env: dict[str, str]) -> list[dict]:  # type: ignore[type-arg]
     msgs = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},

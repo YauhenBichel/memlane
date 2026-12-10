@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+The observer. There is no 0.2.0 yet: that number is kept for `migrate --apply`, which waits for the
+owner's approval of a real migration plan, so this release follows 0.1.0 directly.
+
+- `memlane observe --mark` (SessionEnd hook) records a finished session; `memlane observe --pending`
+  (SessionStart hook, detached) summarises at most 3 pending sessions, oldest first, into
+  `history/<slug>/<date>-<session>.md` with a local model. Input is context-handoff's newest summary
+  and note tail only, scanned before sending; answers must match `prompts/observe.v1.schema.json`
+  and at most 3,000 characters, and are scanned before writing.
+- Proposed facts go to `<state>/review/queue.jsonl`, not the store.
+- Markers are capped at 30 days and 50; when the model is unreachable they wait for the next start.
+- `[model]` config with two profiles, `openai` and `llm-harness`. Paid API hosts and other machines
+  are refused; requests ignore proxies and redirects; the llm-harness profile checks
+  `/route/explain` and the answering backend and fails closed. `MEMLANE_MODEL_URL` and
+  `MEMLANE_MODEL` override it.
+- `memlane init --model` finds Ollama, LM Studio, llama.cpp and llm-harness on their usual ports and
+  writes the one you pick.
+- `memlane doctor` reports the observer: why it is off, the model, pending sessions, drops, skips and
+  the queue.
+
 ## 0.1.0 (unreleased)
 
 First release: the installable core.
