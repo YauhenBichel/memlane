@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/YauhenBichel/memlane/blob/main/src/memlane/contracts/recall-snapshot.v1.schema.json",
+  "title": "Recall snapshot, schema 1",
+  "description": "One file per scope, <recall dir>/<scope>.json, mode 0600, written by the memory tool (memlane) and only read by llm-harness (src/recall.ts). memlane owns this contract (docs/recall-snapshot.md); llm-harness keeps a copy in test/fixtures/recall/. Each tier is listed in priority order; llm-harness keeps whole facts from the front of each tier until the next would pass its character budget (HARNESS_MEMORY_TIER_CHARS, default 2000, counted on `text`). Fingerprints: NFKC-normalise the fact text, lower-case it, take the runs of Unicode letters and digits as words (Python: re.findall(r'[^\\W_]+', ...)); for every window of 8 consecutive words, join them with one space, SHA-256 the UTF-8 bytes and keep the first 8 bytes as 16 lowercase hex characters. A fact under 8 words has no fingerprint.",
+  "type": "object",
+  "required": [
+    "schema",
+    "scope",
+    "tiers",
+    "fingerprints"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Bumped on any change llm-harness must understand; a different value means no recall."
+    },
+    "scope": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "not": {
+        "pattern": "\\.\\."
+      },
+      "description": "Must equal the file name without .json. `global` is the default scope."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Informational; not read by llm-harness."
+    },
+    "generator": {
+      "type": "string",
+      "description": "Informational, e.g. `memlane 0.6.0`; not read by llm-harness."
+    },
+    "tiers": {
+      "type": "object",
+      "required": [
+        "cloud_reviewed",
+        "cloud",
+        "local"
+      ],
+      "properties": {
+        "cloud_reviewed": {
+          "$ref": "#/$defs/facts",
+          "description": "Cloud facts with `reviewed:` set (decision M6). The only tier added before the routing decision, so it may reach any rung."
+        },
+        "cloud": {
+          "$ref": "#/$defs/facts",
+          "description": "All cloud facts. A fact also in cloud_reviewed keeps the same id and is added once."
+        },
+        "local": {
+          "$ref": "#/$defs/facts",
+          "description": "Facts that may reach only the local model. Added only to a caller-locked local request."
+        }
+      }
+    },
+    "fingerprints": {
+      "type": "object",
+      "required": [
+        "algorithm",
+        "words",
+        "hashes"
+      ],
+      "properties": {
+        "algorithm": {
+          "const": "sha256-64"
+        },
+        "words": {
+          "const": 8
+        },
+        "hashes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "description": "The shingle hashes of every `local` fact of this scope, before any budget cut. Order does not matter. Write the whole local tier to the file (llm-harness cuts it): when the hashes are exactly what the file's local facts produce, llm-harness skips windows with a word no local fact has; a hash the file's local facts cannot produce is still checked, but every window of every cloud-bound request is then hashed (slower, still correct)."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Stable across snapshots and tiers."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "One fact, plain text. Line breaks are flattened when it is added."
+          }
+        }
+      }
+    }
+  }
+}

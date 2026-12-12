@@ -32,7 +32,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from . import bm, frontmatter, observe, paths, scopes, store
+from . import bm, frontmatter, observe, paths, recall, scopes, store
 from .config import Config
 from .migrate import UNSCOPED, _mentions, sha256_file
 from .model import Client, ModelError, Transport, http_transport
@@ -41,7 +41,7 @@ from .scan import Scanner, quarantine
 PROMPT_VERSION = "v1"
 STALE_DAYS = 90
 REJECT_DAYS = 90
-SHORT_WORDS = 8
+SHORT_WORDS = recall.WORDS
 MAX_BATCH_CHARS = 6000
 MAX_ANSWER_CHARS = 8000
 MAX_NEW_TEXT = 1000
@@ -247,7 +247,7 @@ def find_candidates(facts: list[Fact], now: float) -> list[Fact]:
             f.reasons.append("source-changed")
         if f.scope == UNSCOPED:
             f.reasons.append("unscoped")
-        if f.local and len(f.text.split()) < SHORT_WORDS:
+        if f.local and len(recall.words_of(f.text)) < SHORT_WORDS:  # as the fingerprint counts them
             f.reasons.append("short-local")
     for i, j, score in similar_pairs(facts):
         facts[i].reasons.append(f"similar:{facts[j].rel}:{score}")

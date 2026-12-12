@@ -1,0 +1,97 @@
+{
+  "algorithm": "sha256-64",
+  "words": 8,
+  "vectors": [
+    {
+      "text": "The lighthouse budget sheet sits in the folder named old receipts on the laptop.",
+      "words": [
+        "the",
+        "lighthouse",
+        "budget",
+        "sheet",
+        "sits",
+        "in",
+        "the",
+        "folder",
+        "named",
+        "old",
+        "receipts",
+        "on",
+        "the",
+        "laptop"
+      ],
+      "hashes": [
+        "cd396167c47b5861",
+        "fdbdc5a891cfbe39",
+        "973ff1ff9e72b685",
+        "893eb35cf28680aa",
+        "9e1ee932d3d8288f",
+        "4396d88c0d0abfef",
+        "6d9f0b6fcb4301fb"
+      ]
+    },
+    {
+      "text": "Café MÜLLER: snake_case_name, ½ price; ﬁne print — 42 words?",
+      "words": [
+        "café",
+        "müller",
+        "snake",
+        "case",
+        "name",
+        "1",
+        "2",
+        "price",
+        "fine",
+        "print",
+        "42",
+        "words"
+      ],
+      "hashes": [
+        "78344cf4bb5684ac",
+        "553a353323780f7a",
+        "e91e3b2bc5d66967",
+        "4e947dfeb15c3b71",
+        "bf15c4d88c588944"
+      ]
+    },
+    {
+      "text": "only seven words are in this one",
+      "words": [
+        "only",
+        "seven",
+        "words",
+        "are",
+        "in",
+        "this",
+        "one"
+      ],
+      "hashes": []
+    },
+    {
+      "text": "Ｆｕｌｌｗｉｄｔｈ letters and   tabs\tand\nnew lines count as words like any other",
+      "words": [
+        "fullwidth",
+        "letters",
+        "and",
+        "tabs",
+        "and",
+        "new",
+        "lines",
+        "count",
+        "as",
+        "words",
+        "like",
+        "any",
+        "other"
+      ],
+      "hashes": [
+        "eec638b058698048",
+        "7d7c027a900e8e7f",
+        "b3b42dd95cbb8aae",
+        "35deac9af7ae10a0",
+        "8ca6dba624841b9b",
+        "3f3cd59bdc05a41f"
+      ]
+    }
+  ]
+}
