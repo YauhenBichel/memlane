@@ -107,6 +107,17 @@ note is scanned before it is written, refused facts are never written, a merge g
 fact stays local, and an existing different note is never overwritten. Its output names local facts
 by entry number only. The plan files hold your facts; keep them private.
 
+## The recall snapshots
+
+The snapshots for llm-harness (0.6.0, `<state>/recall/*.json`) hold the text of your cloud and your
+local facts in plain text on this machine, like the store itself. memlane sends them nowhere. They
+are mode 0600 in a 0700 folder and written by temp file and rename; llm-harness refuses a snapshot
+that others can write or that another user owns, and `doctor` reports both. Cloud facts the scan
+flags are left out. The fingerprints are truncated SHA-256 hashes of 8-word runs of local facts, so
+llm-harness can keep a request that quotes one away from cloud models; they do not hide a short or
+guessable fact, and a local fact under 8 words has none. Set `[recall] snapshots = false` to write
+none.
+
 ## Network
 
 Apart from the observer's model above, memlane sends nothing over the network. Installing Basic Memory downloads about 376 MB of

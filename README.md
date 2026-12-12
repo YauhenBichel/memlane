@@ -137,6 +137,10 @@ max_markers = 50        # and so are the oldest beyond this many
 # name = "qwen3:8b"
 # trusted_remote = false
 # timeout_s = 30
+
+[recall]
+snapshots = true        # the snapshots llm-harness reads; false writes none
+# dir = ""              # set it if llm-harness has HARNESS_MEMORY_DIR
 ```
 
 `MEMLANE_MODEL_URL` and `MEMLANE_MODEL` override `url` and `name` for one run.
@@ -253,6 +257,25 @@ quarantine under the state folder, not to the bin. Rejected proposals stay away 
 model only with the `llm-harness` profile and a local, locked route; with the `openai` profile the
 review covers cloud facts only.
 
+## Recall for llm-harness
+
+```bash
+memlane recall --refresh          # rewrite every snapshot (scans first)
+memlane recall                    # each snapshot's state and counts, never its text
+```
+
+llm-harness can add your facts to requests from
+OpenAI-compatible clients. It never runs memlane: it reads snapshots memlane writes to
+`~/.local/state/memlane/recall/<scope>.json`, one for `global` and one per project folder in the
+store, each with the global facts first and then the project's. `brief` refreshes `global` and the
+current project; `migrate --apply` and `review apply` refresh them all.
+
+Each snapshot holds three tiers: reviewed cloud facts, all cloud facts, and local facts, which
+llm-harness adds only to requests locked to the local model. It also holds fingerprints of every
+8-word run of every local fact; llm-harness keeps any request that contains one on the local model.
+A local fact under 8 words cannot be caught that way, and `doctor` counts them. Files are mode 0600;
+nothing is sent anywhere. The format is in [docs/recall-snapshot.md](docs/recall-snapshot.md).
+
 ## Moving Claude Code's auto-memory in
 
 ```bash
@@ -296,6 +319,7 @@ in its folder's project. The same fact found in two or more folders is always gl
 | `memlane migrate --plan [--source DIR] [--out DIR] \| --apply PLAN.json [--dry-run] \| --verify PLAN.json` | Plan, apply and verify the move of Claude Code's auto-memory |
 | `memlane observe --mark \| --pending [--detach] [--max N]` | The observer: mark a finished session, or summarise pending ones |
 | `memlane review propose [--no-model] \| show [--review R] [--include-local] \| apply [--accept N] [--reject N] [--dry-run]` | Stale-fact review: propose, show, apply with one commit |
+| `memlane recall [--refresh] [--scope S]` | The recall snapshots llm-harness reads: status, or rewrite them |
 | `memlane mcp [--project P] [--print-cmd]` | Basic Memory's MCP server, locked to one project |
 | `memlane reindex [--project P\|all] [--rebuild]` | Re-index Basic Memory |
 | `memlane paths` | Config, state and store paths as JSON |
