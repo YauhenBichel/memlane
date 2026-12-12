@@ -1,4 +1,4 @@
-# Open points for 0.1.0 to 0.5.0
+# Open points for 0.1.0 to 0.6.0
 
 What the tests cannot show yet, and who checks it.
 
@@ -24,3 +24,10 @@ What the tests cannot show yet, and who checks it.
 | `migrate --apply` on a real plan: notes land in the right scope, originals untouched, `--verify` passes, a second run writes nothing | Tested with synthetic source folders only | Owner, real apply |
 | Claude Code's `autoMemoryDirectory` pointed at the store's `memory/inbox/claude/` (M8) | A setting in the owner's Claude Code config, not code | Owner |
 | Publishing 0.5.0 to PyPI | Same publisher, tag `memlane--v0.5.0` | Owner |
+| llm-harness recall with real snapshots: llm-hops p95 stays within 5 ms, and MEM-LOCAL holds a request that quotes a local fact | Tested with synthetic snapshots and llm-harness's fixtures only | Owner, live check |
+| The first `memlane recall --refresh` on the real store | Not run; tests use synthetic stores only | Owner |
+| Local facts in `inbox/` and `history/` are in no snapshot, so MEM-LOCAL has no fingerprint of them | Conservative choice in 0.6.0: the fingerprints are exactly the local tier's shingles, which keeps llm-harness's fast path; the design does not say | Owner, decide |
+| A cloud fact the scan flags is held back from the snapshot, not quarantined by the refresh | Conservative choice in 0.6.0 (`brief` and `memlane scan --all` still quarantine); the design does not say | Owner, decide |
+| Snapshots are on by default (`[recall] snapshots = true`) | Chosen because they feed MEM-LOCAL; set it to false to write none | Owner, decide |
+| A snapshot over 4 MiB keeps the previous file and reports an error | Conservative choice in 0.6.0; llm-harness would ignore the whole file and its fingerprints | Owner, decide |
+| Publishing 0.6.0 to PyPI | Same publisher, tag `memlane--v0.6.0` | Owner |

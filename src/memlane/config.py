@@ -63,6 +63,17 @@ class ObserveConfig:
 
 
 @dataclass(frozen=True)
+class RecallConfig:
+    """`[recall]`: the snapshots llm-harness reads (design 8.1).
+
+    On by default: they also feed its MEM-LOCAL guard.
+    """
+
+    snapshots: bool = True
+    dir: Path | None = None  # default <state>/recall; set it when llm-harness has HARNESS_MEMORY_DIR
+
+
+@dataclass(frozen=True)
 class Config:
     store: Path
     config_dir: Path
@@ -78,6 +89,11 @@ class Config:
     scopes: Mapping[str, Any] = field(default_factory=dict)
     model: ModelConfig = field(default_factory=ModelConfig)
     observe: ObserveConfig = field(default_factory=ObserveConfig)
+    recall: RecallConfig = field(default_factory=RecallConfig)
+
+    @property
+    def recall_dir(self) -> Path:
+        return self.recall.dir or self.state_dir / "recall"
 
     @property
     def config_file(self) -> Path:
@@ -191,6 +207,16 @@ def _observe(raw: Mapping[str, Any], env: Mapping[str, str]) -> ObserveConfig:
     )
 
 
+def _recall(raw: Mapping[str, Any], env: Mapping[str, str]) -> RecallConfig:
+    if not isinstance(raw, Mapping):
+        raise ConfigError("[recall] must be a table")
+    snapshots = raw.get("snapshots", True)
+    if not isinstance(snapshots, bool):
+        raise ConfigError("[recall] snapshots must be true or false")
+    folder = str(raw.get("dir") or "").strip()
+    return RecallConfig(snapshots=snapshots, dir=paths.expand(folder, env) if folder else None)
+
+
 def load(env: Mapping[str, str] | None = None) -> Config:
     env = os.environ if env is None else env
     cdir = paths.config_dir(env)
@@ -213,6 +239,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         scopes=_read_toml(cdir / "scopes.toml"),
         model=_model(raw.get("model") or {}, env),
         observe=_observe(raw.get("observe") or {}, env),
+        recall=_recall(raw.get("recall") or {}, env),
     )
 
 
@@ -253,6 +280,12 @@ rules = ""
 max_per_run = 3
 max_age_days = 30     # older pending sessions are dropped
 max_markers = 50      # and so are the oldest beyond this many
+
+[recall]
+# Snapshots for llm-harness (<state>/recall/<scope>.json, mode 0600): recall for OpenAI-compatible
+# clients and the fingerprints of local facts its MEM-LOCAL guard checks. Nothing is sent anywhere.
+snapshots = true
+# dir = ""            # set to llm-harness's HARNESS_MEMORY_DIR if you changed it
 
 # The observer's model: any OpenAI-compatible server on this machine. No default; nothing is downloaded.
 # `memlane init --model` looks for Ollama, LM Studio, llama.cpp and llm-harness on their usual ports.
