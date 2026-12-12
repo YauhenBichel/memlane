@@ -1,0 +1,548 @@
+"""Recall snapshots for llm-harness: `<recall dir>/<scope>.json`, one per scope (design 8, 8.1, R8).
+
+llm-harness never runs memlane or Basic Memory on its request path; it reads these files. Each holds
+three whole tiers of facts and the fingerprints of the local ones:
+
+- `cloud_reviewed`: cloud facts with `reviewed:` set (decision M6); the only tier llm-harness adds
+  before its routing decision, so it may reach any rung;
+- `cloud`: every cloud fact (a superset of `cloud_reviewed`, same ids);
+- `local`: facts that may reach only the local model; llm-harness adds them only to a request the
+  caller locked to the local model;
+- `fingerprints`: SHA-256 (first 8 bytes) of every 8-word window of every `local` fact. llm-harness
+  holds any cloud-bound request that contains one on the local model (rule MEM-LOCAL).
+
+`global.json` holds the global facts; `<slug>.json` the global facts first, then the project's, in
+briefing order. Tiers are written whole, never cut: llm-harness cuts each tier to its own budget
+(HARNESS_MEMORY_TIER_CHARS, 2,000 characters by default) by whole facts from the front, so the
+order is the rank. The directory is 0700, each file 0600, written by temp file and rename.
+
+The contract is `docs/recall-snapshot.md` and `contracts/recall-snapshot.v1.schema.json`; the
+fingerprint vectors in `contracts/fingerprint-vectors.json` are normative.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import tempfile
+import time
+import unicodedata
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from . import __version__, frontmatter, paths, scopes
+from .config import Config
+from .scan import Scanner
+from .store import Note, notes_in
+
+SCHEMA = 1
+ALGORITHM = "sha256-64"
+WORDS = 8
+TIERS = ("cloud_reviewed", "cloud", "local")
+# llm-harness's defaults (src/recall.ts). memlane only reports against them; it never cuts.
+TIER_CHARS = 2000
+MAX_BYTES = 4 * 1024 * 1024
+GLOBAL = "global"
+
+_WORD = re.compile(r"[^\W_]+")
+_HASH = re.compile(r"^[0-9a-f]{16}$")
+
+
+# --- fingerprints ------------------------------------------------------------------------------
+
+
+def words_of(text: str) -> list[str]:
+    """The words as the fingerprint sees them: NFKC, lower case, runs of Unicode letters or digits."""
+    return _WORD.findall(unicodedata.normalize("NFKC", text).lower())
+
+
+def shingle_hashes(text: str) -> list[str]:
+    """One hash per window of 8 consecutive words; none for a text under 8 words."""
+    words = words_of(text)
+    return [
+        hashlib.sha256(" ".join(words[i : i + WORDS]).encode("utf-8")).hexdigest()[:16]
+        for i in range(len(words) - WORDS + 1)
+    ]
+
+
+def fingerprints(texts: Iterable[str]) -> list[str]:
+    return sorted({h for text in texts for h in shingle_hashes(text)})
+
+
+def guarded(text: str) -> bool:
+    """True when the fingerprint can catch a verbatim copy of this text (8 words or more)."""
+    return len(words_of(text)) >= WORDS
+
+
+def vectors() -> dict[str, Any]:
+    raw = resources.files("memlane.contracts").joinpath("fingerprint-vectors.json").read_text("utf-8")
+    data: dict[str, Any] = json.loads(raw)
+    return data
+
+
+def check_vectors() -> list[str]:
+    """Where this implementation disagrees with the normative vectors (empty when it agrees)."""
+    data = vectors()
+    wrong = []
+    for i, v in enumerate(data["vectors"]):
+        if words_of(v["text"]) != v["words"] or shingle_hashes(v["text"]) != v["hashes"]:
+            wrong.append(f"vector {i}")
+    return wrong
+
+
+def schema_text() -> str:
+    return resources.files("memlane.contracts").joinpath("recall-snapshot.v1.schema.json").read_text("utf-8")
+
+
+# --- which facts go where ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Fact:
+    id: str  # the note's path in the store; stable across snapshots and tiers
+    text: str
+    local: bool
+    reviewed: bool
+    note: Note
+
+
+@dataclass
+class Built:
+    data: dict[str, Any]
+    held_back: int = 0  # cloud facts left out because the scan found something
+    skipped: int = 0  # cloud facts whose `scope:` disagrees with their folder (never briefed either)
+    unguarded: list[str] = field(default_factory=list)  # local facts under 8 words
+
+
+def file_scope(scope: str) -> str:
+    """`global` -> `global`, `project:<slug>` -> `<slug>`: the snapshot's file name and `scope` field."""
+    return scope.partition(":")[2] if scope.startswith("project:") else scope
+
+
+def store_scope(name: str) -> str:
+    return GLOBAL if name == GLOBAL else f"project:{name}"
+
+
+def valid_name(name: str) -> bool:
+    return name == GLOBAL or scopes.valid_slug(name)
+
+
+def fact_text(note: Note) -> str:
+    """As the briefing shows it, on one line: `<title>: <body>`."""
+    return f"{note.title}: {' '.join(note.text.split())}"
+
+
+def _reviewed(note: Note) -> bool:
+    value = frontmatter.get(note.meta, "reviewed")
+    return value is not None and str(value).strip() != ""
+
+
+def _facts_in(cfg: Config, folder: str, scope: str) -> tuple[list[Fact], int]:
+    """Facts of one scope folder in both store projects, and how many cloud facts sit in the wrong scope."""
+    out: list[Fact] = []
+    wrong_scope = 0
+    for project in (cfg.cloud_project, cfg.local_project):
+        for note in notes_in(project / folder):
+            if note.type == "session" or not note.text:
+                continue
+            # M4: anything not exactly `sensitivity: cloud`, and all of memory-local/, is local.
+            local = project == cfg.local_project or note.sensitivity != "cloud"
+            if not local and note.scope not in ("", scope):
+                wrong_scope += 1  # as in the briefing: not recalled to a cloud model
+                continue
+            # A local fact whose `scope:` disagrees still goes in its folder's snapshot, so it is guarded.
+            out.append(
+                Fact(
+                    id=str(note.path.relative_to(cfg.store)),
+                    text=fact_text(note),
+                    local=local,
+                    reviewed=_reviewed(note),
+                    note=note,
+                )
+            )
+    return out, wrong_scope
+
+
+def _global_order(f: Fact) -> tuple[bool, int, float, str]:
+    return (not f.note.pin, f.note.type_rank, -f.note.mtime, f.id)
+
+
+def _project_order(f: Fact) -> tuple[bool, float, str]:
+    return (not f.note.pin, -f.note.mtime, f.id)
+
+
+def _hit(scanner: Scanner, fact: Fact, seen: dict[Path, bool]) -> bool:
+    """Scan what the snapshot would carry (title and body), once per note."""
+    if fact.note.path not in seen:
+        seen[fact.note.path] = bool(scanner.scan_text(fact.text))
+    return seen[fact.note.path]
+
+
+def _iso(now: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+
+def build(
+    cfg: Config,
+    name: str,
+    scanner: Scanner | None = None,
+    now: float | None = None,
+    seen: dict[Path, bool] | None = None,
+) -> Built:
+    """The snapshot of one scope (`global` or a project slug). Cloud facts with a scan hit are left out.
+
+    `seen` remembers scan results across scopes, so a refresh scans each global fact once."""
+    seen = {} if seen is None else seen
+    if not valid_name(name):
+        raise ValueError(f"not a snapshot scope: {name!r}")
+    g_facts, g_wrong = _facts_in(cfg, GLOBAL, GLOBAL)
+    ordered = sorted(g_facts, key=_global_order)
+    wrong = g_wrong
+    if name != GLOBAL:
+        p_facts, p_wrong = _facts_in(cfg, f"projects/{name}", store_scope(name))
+        ordered += sorted(p_facts, key=_project_order)
+        wrong += p_wrong
+    held_back = 0
+    cloud: list[Fact] = []
+    local: list[Fact] = []
+    for f in ordered:
+        if f.local:
+            local.append(f)
+        elif scanner is not None and _hit(scanner, f, seen):
+            held_back += 1
+        else:
+            cloud.append(f)
+
+    def tier(facts: Iterable[Fact]) -> list[dict[str, str]]:
+        return [{"id": f.id, "text": f.text} for f in facts]
+
+    data: dict[str, Any] = {
+        "schema": SCHEMA,
+        "scope": name,
+        "generated_at": _iso(time.time() if now is None else now),
+        "generator": f"memlane {__version__}",
+        "tiers": {
+            "cloud_reviewed": tier(f for f in cloud if f.reviewed),
+            "cloud": tier(cloud),
+            "local": tier(local),
+        },
+        "fingerprints": {
+            "algorithm": ALGORITHM,
+            "words": WORDS,
+            "hashes": fingerprints(f.text for f in local),
+        },
+    }
+    return Built(
+        data=data,
+        held_back=held_back,
+        skipped=wrong,
+        unguarded=[f.id for f in local if not guarded(f.note.text)],
+    )
+
+
+# --- writing -----------------------------------------------------------------------------------
+
+
+def serialize(data: Mapping[str, Any]) -> bytes:
+    return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def _same(path: Path, data: Mapping[str, Any]) -> bool:
+    """The file already says this (ignoring `generated_at`) and is private: no need to touch it."""
+    try:
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600:
+            return False
+        old = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(old, dict):
+        return False
+    old.pop("generated_at", None)
+    new = dict(data)
+    new.pop("generated_at", None)
+    return bool(old == new)
+
+
+def write(folder: Path, data: Mapping[str, Any]) -> str:
+    """Write `<folder>/<scope>.json` atomically, 0600 in a 0700 folder.
+
+    Returns `written`, `unchanged` or an error.
+
+    A snapshot over 4 MiB is not written (llm-harness would ignore it, fingerprints too); the old file stays.
+    """
+    name = str(data["scope"])
+    if not valid_name(name):
+        raise ValueError(f"not a snapshot scope: {name!r}")
+    paths.make_private_dir(folder)
+    target = folder / f"{name}.json"
+    if _same(target, data):
+        return "unchanged"
+    blob = serialize(data)
+    if len(blob) > MAX_BYTES:
+        return f"too big ({len(blob):,} bytes, limit {MAX_BYTES:,}); the previous snapshot stays"
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".memlane-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(blob)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return "written"
+
+
+def store_names(cfg: Config) -> list[str]:
+    """`global` and every valid project slug with a folder in either store project."""
+    names = {GLOBAL}
+    for project in (cfg.cloud_project, cfg.local_project):
+        base = project / "projects"
+        if base.is_dir():
+            names.update(p.name for p in base.iterdir() if p.is_dir() and scopes.valid_slug(p.name))
+    return sorted(names)
+
+
+@dataclass
+class Refresh:
+    status: str = "ok"  # ok | off | no-store
+    lines: list[str] = field(default_factory=list)
+    written: int = 0
+    unchanged: int = 0
+    removed: int = 0
+    errors: int = 0
+    held_back: int = 0
+
+
+def _ours(path: Path) -> bool:
+    try:
+        data = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and str(data.get("generator", "")).startswith("memlane")
+
+
+def counts(data: Mapping[str, Any]) -> str:
+    tiers = data.get("tiers") or {}
+    parts = [f"{t} {len(tiers.get(t) or [])}" for t in TIERS]
+    hashes = len((data.get("fingerprints") or {}).get("hashes") or [])
+    return f"{', '.join(parts)}; {hashes} fingerprints"
+
+
+def refresh(
+    cfg: Config,
+    scanner: Scanner | None = None,
+    names: Iterable[str] | None = None,
+    now: float | None = None,
+) -> Refresh:
+    """Rewrite snapshots: the named scopes, or every scope in the store (then also remove our own
+    snapshots of scopes that are gone). Output names files and counts, never a fact's text."""
+    if not cfg.recall.snapshots:
+        return Refresh(status="off", lines=["recall snapshots are off ([recall] snapshots = false)"])
+    if not cfg.cloud_project.is_dir() and not cfg.local_project.is_dir():
+        return Refresh(status="no-store", lines=[f"no store at {cfg.store}; run `memlane init`"])
+    folder = cfg.recall_dir
+    every = names is None
+    wanted = store_names(cfg) if names is None else sorted(set(names))
+    result = Refresh()
+    seen: dict[Path, bool] = {}
+    for name in wanted:
+        built = build(cfg, name, scanner, now, seen)
+        outcome = write(folder, built.data)
+        result.held_back += built.held_back
+        if outcome == "written":
+            result.written += 1
+        elif outcome == "unchanged":
+            result.unchanged += 1
+        else:
+            result.errors += 1
+        parts = [f"{name}.json: {outcome}", counts(built.data)]
+        if built.held_back:
+            parts.append(f"{built.held_back} cloud fact(s) held back by the scan (`memlane scan --all`)")
+        result.lines.append("; ".join(parts))
+    if every:
+        for path in sorted(folder.glob("*.json")):
+            if path.stem not in wanted and valid_name(path.stem) and _ours(path):
+                path.unlink()
+                result.removed += 1
+                result.lines.append(f"{path.name}: removed (its scope is gone from the store)")
+    return result
+
+
+# --- checking (doctor, `memlane recall`) -------------------------------------------------------
+
+
+def _facts_ok(value: Any, where: str) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{where} is not a list"]
+    for i, f in enumerate(value):
+        if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not f["id"]:
+            return [f"{where}[{i}] has no id"]
+        if not isinstance(f.get("text"), str) or not f["text"].strip():
+            return [f"{where}[{i}] has no text"]
+    return []
+
+
+def _validate_head(data: dict[str, Any], name: str) -> list[str]:
+    errors = []
+    if data.get("schema") != SCHEMA or isinstance(data.get("schema"), bool):
+        errors.append(f"schema is {data.get('schema')!r}, not {SCHEMA}")
+    if data.get("scope") != name:
+        errors.append("scope does not match the file name")
+    elif not valid_name(name):
+        errors.append("scope is not a valid name")
+    errors += [
+        f"{key} is not a string"
+        for key in ("generated_at", "generator")
+        if key in data and not isinstance(data[key], str)
+    ]
+    return errors
+
+
+def _validate_fingerprints(fp: Any) -> list[str]:
+    if not isinstance(fp, dict) or fp.get("algorithm") != ALGORITHM or fp.get("words") != WORDS:
+        return [f"fingerprints missing or not {ALGORITHM} over {WORDS} words"]
+    hashes = fp.get("hashes")
+    if not isinstance(hashes, list) or not all(isinstance(h, str) and _HASH.match(h) for h in hashes):
+        return ["fingerprints.hashes are not 16 lowercase hex characters each"]
+    return []
+
+
+def validate(data: Any, name: str) -> list[str]:
+    """What breaks the schema (recall-snapshot.v1.schema.json) in a parsed snapshot named `<name>.json`."""
+    if not isinstance(data, dict):
+        return ["not a JSON object"]
+    errors = _validate_head(data, name)
+    tiers = data.get("tiers")
+    if not isinstance(tiers, dict):
+        errors.append("no tiers")
+    else:
+        for tier in TIERS:
+            errors += _facts_ok(tiers.get(tier), f"tiers.{tier}")
+    return errors + _validate_fingerprints(data.get("fingerprints"))
+
+
+@dataclass
+class FileCheck:
+    name: str
+    problems: list[str] = field(default_factory=list)  # llm-harness ignores or cannot fully use the file
+    warnings: list[str] = field(default_factory=list)
+    info: list[str] = field(default_factory=list)
+
+
+def _check_stat(path: Path, out: FileCheck, uid: int) -> bool:
+    """Mode, owner, kind and size as llm-harness checks them. False when the content cannot be read."""
+    try:
+        st = path.lstat()
+    except OSError as exc:
+        out.problems.append(f"cannot stat ({type(exc).__name__})")
+        return False
+    if not stat.S_ISREG(st.st_mode):
+        out.problems.append("not a regular file: no recall")
+        return False
+    mode = stat.S_IMODE(st.st_mode)
+    if mode & 0o022:
+        out.problems.append(f"mode {mode:o} is writable by group or others: llm-harness refuses it")
+    elif mode & 0o044:
+        out.warnings.append(
+            f"mode {mode:o} lets other users read it (chmod 600, or `memlane recall --refresh`)"
+        )
+    if st.st_uid != uid:
+        out.problems.append("owned by another user: llm-harness refuses it")
+    if st.st_size > MAX_BYTES:
+        out.problems.append(f"{st.st_size:,} bytes, over {MAX_BYTES:,}: no recall and no fingerprint guard")
+        return False
+    return True
+
+
+def _local_texts(data: dict[str, Any]) -> list[str]:
+    tiers = data.get("tiers")
+    local = tiers.get("local") if isinstance(tiers, dict) else None
+    if not isinstance(local, list):
+        return []
+    return [f["text"] for f in local if isinstance(f, dict) and isinstance(f.get("text"), str)]
+
+
+def _published(data: dict[str, Any]) -> set[str]:
+    fp = data.get("fingerprints")
+    hashes = fp.get("hashes") if isinstance(fp, dict) else None
+    return {h for h in hashes if isinstance(h, str)} if isinstance(hashes, list) else set()
+
+
+def _check_fingerprints(data: dict[str, Any], out: FileCheck) -> None:
+    own = set(fingerprints(_local_texts(data)))
+    published = _published(data)
+    if own - published:
+        out.problems.append(
+            f"{len(own - published)} fingerprint(s) of its local facts are missing:"
+            " those facts are not guarded"
+        )
+    elif published - own:
+        out.warnings.append(
+            "fingerprints its local facts do not produce: llm-harness checks them the slow way"
+        )
+
+
+def _tier_sizes(data: dict[str, Any]) -> list[str]:
+    out = [counts(data)]
+    for tier in TIERS:
+        chars = sum(len(f["text"]) for f in data["tiers"][tier])
+        if chars > TIER_CHARS:
+            out.append(
+                f"{tier}: {chars:,} chars; llm-harness keeps the first {TIER_CHARS:,} by default"
+                " (HARNESS_MEMORY_TIER_CHARS)"
+            )
+    return out
+
+
+def check_file(path: Path, uid: int | None = None) -> FileCheck:
+    """What llm-harness will make of one snapshot file. Names and counts only, never a fact's text."""
+    out = FileCheck(path.name)
+    if not _check_stat(path, out, os.getuid() if uid is None else uid):
+        return out
+    try:
+        data = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        out.problems.append("not JSON: no recall and no fingerprint guard")
+        return out
+    errors = validate(data, path.stem)
+    if errors:
+        out.problems.append("does not match the schema: no recall (" + "; ".join(errors) + ")")
+    if isinstance(data, dict):
+        _check_fingerprints(data, out)
+        if not errors:
+            out.info += _tier_sizes(data)
+    return out
+
+
+def unguarded_local(cfg: Config) -> list[str]:
+    """Local facts (in global/ or projects/) under 8 words: MEM-LOCAL cannot catch a copy of them."""
+    out: list[str] = []
+    for name in store_names(cfg):
+        folder = GLOBAL if name == GLOBAL else f"projects/{name}"
+        facts, _ = _facts_in(cfg, folder, store_scope(name))
+        out += [f.id for f in facts if f.local and not guarded(f.note.text)]
+    return sorted(set(out))
+
+
+def stale(cfg: Config, name: str) -> bool:
+    """A note of this scope changed after its snapshot was written."""
+    try:
+        written = (cfg.recall_dir / f"{name}.json").stat().st_mtime
+    except OSError:
+        return True
+    folders = [GLOBAL] + ([] if name == GLOBAL else [f"projects/{name}"])
+    for project in (cfg.cloud_project, cfg.local_project):
+        for folder in folders:
+            base = project / folder
+            if base.is_dir() and (
+                base.stat().st_mtime > written or any(n.mtime > written for n in notes_in(base))
+            ):
+                return True
+    return False
