@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.0 (unreleased)
+
+Recall snapshots for llm-harness (design 8.1, P6). The design numbers this step 0.5.0; since the
+migration apply shipped as 0.5.0, it ships as 0.6.0.
+
+- memlane writes `<state>/recall/<scope>.json` (default `~/.local/state/memlane/recall/`, the folder
+  llm-harness reads): one for `global` and one per project folder in the store. Each holds three
+  whole tiers in briefing order (`cloud_reviewed`, `cloud`, `local`) and the `sha256-64` fingerprints
+  of every 8-word window of every local fact, which llm-harness's MEM-LOCAL guard checks. The format
+  is `docs/recall-snapshot.md` and `contracts/recall-snapshot.v1.schema.json`; the fingerprint
+  vectors in `contracts/fingerprint-vectors.json` are shared with llm-harness and tested.
+- Files are 0600 in a 0700 folder, written through a temp file and a rename; an unchanged snapshot is
+  not rewritten, a snapshot over 4 MiB is not written (the previous one stays), and snapshots of
+  scopes that are gone are removed only when memlane wrote them.
+- Refreshed by `memlane recall --refresh [--scope S]`, by `brief` (global and the current project),
+  and after `migrate --apply` and `review apply`. A cloud fact the scan flags is held back from the
+  cloud tiers. A failing refresh never fails the hook or the store change.
+- `memlane recall` prints each snapshot's state and counts, never a fact's text. `doctor` gains a
+  recall section: the vectors self-test, each file judged as llm-harness judges it (mode, owner,
+  size, JSON, schema, scope, fingerprints), missing and stale snapshots, and how many local facts are
+  under 8 words and so not guarded.
+- `[recall] snapshots = true` and an optional `dir` in `config.toml`.
+- `review`'s `short-local` check counts words the way the fingerprint does.
+
 ## 0.5.0 (unreleased)
 
 Migration apply. 0.3.0 kept the number 0.2.0 for this step; since 0.3.0 and 0.4.0 came first, it
