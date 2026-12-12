@@ -11,7 +11,20 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import __version__, brief, config, doctor, init, migrate, migrate_apply, observe, paths, review
+from . import (
+    __version__,
+    brief,
+    config,
+    doctor,
+    init,
+    migrate,
+    migrate_apply,
+    observe,
+    paths,
+    recall,
+    review,
+    scopes,
+)
 from .scan import Finding, Scanner, quarantine
 from .store import iter_md
 
@@ -20,6 +33,72 @@ MAX_HOOK_INPUT = 1_000_000
 
 def _scanner(cfg: config.Config) -> Scanner:
     return Scanner(cfg.extra_rules, cfg.detect_secrets)
+
+
+# --- recall snapshots ------------------------------------------------------------------------
+
+
+def _refresh_after_brief(cfg: config.Config, cwd: Path) -> None:
+    """Refresh `global` and this folder's project. No scanner: the briefing has just scanned
+    (and quarantined) the same changed notes; a full `memlane recall --refresh` scans."""
+    if not cfg.recall.snapshots:
+        return
+    slug = (scopes.scope_of(cwd, cfg.scopes) or "").partition(":")[2]
+    names = [recall.GLOBAL] + ([slug] if slug and slug in recall.store_names(cfg) else [])
+    recall.refresh(cfg, None, names)
+
+
+def _refresh_after_write(cfg: config.Config, scanner: Scanner) -> None:
+    """After migrate --apply or review apply: refresh every snapshot; a failure only warns."""
+    try:
+        result = recall.refresh(cfg, scanner)
+    except Exception as exc:  # noqa: BLE001 - the store change itself has succeeded
+        print(
+            f"warning: recall snapshots not refreshed ({type(exc).__name__}); run `memlane recall --refresh`",
+            file=sys.stderr,
+        )
+        return
+    if result.status == "ok":
+        print(
+            f"recall snapshots: {result.written} written, {result.unchanged} unchanged, "
+            f"{result.removed} removed, {result.errors} error(s)",
+            file=sys.stderr,
+        )
+        if result.errors:
+            print("warning: run `memlane recall --refresh` for details", file=sys.stderr)
+
+
+def _recall_status(cfg: config.Config) -> int:
+    folder = cfg.recall_dir
+    files = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    print(f"recall snapshots: {folder} ({'on' if cfg.recall.snapshots else 'off'})")
+    if not files:
+        print("no snapshots; run `memlane recall --refresh`")
+    worst = 0
+    for path in files:
+        check = recall.check_file(path)
+        state = "FAIL" if check.problems else ("warn" if check.warnings else "ok")
+        worst = max(worst, 1 if check.problems else 0)
+        print(f"{path.name}: {state}; " + "; ".join(check.problems + check.warnings + check.info))
+    return worst
+
+
+def cmd_recall(args: argparse.Namespace) -> int:
+    cfg = config.load()
+    if not args.refresh:
+        if args.scope:
+            print("memlane recall: --scope goes with --refresh", file=sys.stderr)
+            return 2
+        return _recall_status(cfg)
+    if args.scope and not recall.valid_name(args.scope):
+        print(f"memlane recall: not a scope name: {args.scope!r}", file=sys.stderr)
+        return 2
+    result = recall.refresh(cfg, _scanner(cfg), [args.scope] if args.scope else None)
+    for line in result.lines:
+        print(line)
+    if result.status == "no-store":
+        return 1
+    return 1 if result.errors else 0
 
 
 # --- brief -----------------------------------------------------------------------------------
@@ -45,19 +124,31 @@ def _hook_json(status: str, context: str) -> str:
 def cmd_brief(args: argparse.Namespace) -> int:
     if not args.hook:
         cfg = config.load()
-        result = brief.build(cfg, Path(args.cwd or os.getcwd()), _scanner(cfg))
+        cwd = Path(args.cwd or os.getcwd())
+        result = brief.build(cfg, cwd, _scanner(cfg))
         if result.context:
             print(result.context)
         print(result.status, file=sys.stderr)
+        try:
+            _refresh_after_brief(cfg, cwd)
+        except Exception as exc:  # noqa: BLE001 - the briefing is what this command is for
+            print(f"[memlane] recall snapshots not refreshed: {type(exc).__name__}", file=sys.stderr)
         return 0
     # Hook mode: whatever happens, print one JSON object and exit 0, so a session always starts.
     try:
         data = _hook_input()
         cfg = config.load()
-        result = brief.build(cfg, Path(args.cwd or data.get("cwd") or os.getcwd()), _scanner(cfg))
-        print(_hook_json(result.status, result.context))
+        cwd = Path(args.cwd or data.get("cwd") or os.getcwd())
+        result = brief.build(cfg, cwd, _scanner(cfg))
     except Exception as exc:  # noqa: BLE001 - a hook must never fail the session
         print(_hook_json(f"[memlane] briefing skipped: {type(exc).__name__}", ""))
+        return 0
+    status = result.status
+    try:
+        _refresh_after_brief(cfg, cwd)
+    except Exception as exc:  # noqa: BLE001 - nor may the snapshots
+        status += f"; recall snapshots not refreshed ({type(exc).__name__})"
+    print(_hook_json(status, result.context))
     return 0
 
 
@@ -227,12 +318,15 @@ def _review_apply(args: argparse.Namespace, cfg: config.Config) -> int:
     except ValueError as exc:
         print(f"memlane review: {exc}", file=sys.stderr)
         return 2
-    result = review.apply(cfg, _scanner(cfg), accept, reject, name=args.review, dry_run=args.dry_run)
+    scanner = _scanner(cfg)
+    result = review.apply(cfg, scanner, accept, reject, name=args.review, dry_run=args.dry_run)
     for line in result.lines + result.commits:
         print(line)
     if result.status != "ok":
         print(f"memlane review: {result.status}: {result.message}", file=sys.stderr)
         return 2 if result.status == "error" else 1
+    if not args.dry_run:
+        _refresh_after_write(cfg, scanner)
     return 0
 
 
@@ -264,7 +358,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def _migrate_apply(args: argparse.Namespace, cfg: config.Config) -> int:
-    result = migrate_apply.apply(cfg, Path(args.apply).expanduser(), _scanner(cfg), dry_run=args.dry_run)
+    scanner = _scanner(cfg)
+    result = migrate_apply.apply(cfg, Path(args.apply).expanduser(), scanner, dry_run=args.dry_run)
     for line in result.lines + result.commits:
         print(line)
     for key, value in sorted(result.counts.items()):
@@ -273,6 +368,7 @@ def _migrate_apply(args: argparse.Namespace, cfg: config.Config) -> int:
         print(f"memlane migrate: {result.status}: {result.message}", file=sys.stderr)
         return 2 if result.status == "error" else 1
     if not args.dry_run:
+        _refresh_after_write(cfg, scanner)
         print(f"next: memlane migrate --verify {args.apply}", file=sys.stderr)
     return 0
 
@@ -374,6 +470,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--cwd", help="the folder to brief for (default: the current one)")
     p.set_defaults(func=cmd_brief)
+
+    p = sub.add_parser("recall", help="the recall snapshots llm-harness reads: status, or --refresh")
+    p.add_argument(
+        "--refresh", action="store_true", help="rewrite the snapshots from the store (scans first)"
+    )
+    p.add_argument("--scope", help="with --refresh: only this scope (`global` or a project slug)")
+    p.set_defaults(func=cmd_recall)
 
     p = sub.add_parser("scan", help="look for secrets and private data; prints path, line and rule id only")
     group = p.add_mutually_exclusive_group()

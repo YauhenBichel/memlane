@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "scope": "global",
+  "generated_at": "2026-12-10T12:00:00Z",
+  "generator": "fixture",
+  "tiers": {
+    "cloud_reviewed": [
+      {
+        "id": "f-0001",
+        "text": "The demo service answers on port 8088 and logs to stdout in JSON lines."
+      },
+      {
+        "id": "f-0002",
+        "text": "Prefer small pull requests with one behaviour change and a test each."
+      }
+    ],
+    "cloud": [
+      {
+        "id": "f-0001",
+        "text": "The demo service answers on port 8088 and logs to stdout in JSON lines."
+      },
+      {
+        "id": "f-0002",
+        "text": "Prefer small pull requests with one behaviour change and a test each."
+      },
+      {
+        "id": "f-0003",
+        "text": "The staging cluster in the sample setup is called heron and has three workers."
+      }
+    ],
+    "local": [
+      {
+        "id": "f-0101",
+        "text": "The lighthouse budget sheet sits in the folder named old receipts on the laptop."
+      },
+      {
+        "id": "f-0102",
+        "text": "Teal parrot is the code name for the garden shed renovation planned next spring."
+      }
+    ]
+  },
+  "fingerprints": {
+    "algorithm": "sha256-64",
+    "words": 8,
+    "hashes": [
+      "096d844b075d455f",
+      "124eadfe7c19b54b",
+      "25a9a22870be856c",
+      "3fd3d6f2eeba1cf4",
+      "4396d88c0d0abfef",
+      "6d9f0b6fcb4301fb",
+      "89344dea27d61dd2",
+      "893eb35cf28680aa",
+      "973ff1ff9e72b685",
+      "9e1ee932d3d8288f",
+      "9ee883fbba8b0df9",
+      "b3226a1d03d41cb8",
+      "cd396167c47b5861",
+      "fdbdc5a891cfbe39"
+    ]
+  }
+}

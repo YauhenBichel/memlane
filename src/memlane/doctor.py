@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import __version__, bm, model, observe, paths, privacy, review, state, store
+from . import __version__, bm, model, observe, paths, privacy, recall, review, state, store
 from .config import Config
 from .scan import detect_secrets_available
 
@@ -259,6 +259,53 @@ def check_observe(cfg: Config, r: Report) -> None:
         r.info(f"last review {last[0]}: {last[1]} proposal(s) still open")
 
 
+def _check_snapshot(path: Path, r: Report) -> None:
+    check = recall.check_file(path)
+    for text in check.problems:
+        r.problem(f"{path.name}: {text}")
+    for text in check.warnings:
+        r.warn(f"{path.name}: {text}")
+    if not check.problems and not check.warnings:
+        r.ok(f"{path.name}: {'; '.join(check.info[:1])}")
+        check.info = check.info[1:]
+    for text in check.info:
+        r.info(f"{path.name}: {text}")
+
+
+def check_recall(cfg: Config, r: Report) -> None:
+    """The snapshots llm-harness reads (design 8.1), judged as llm-harness judges them. Counts only."""
+    r.out("recall")
+    wrong = recall.check_vectors()
+    if wrong:
+        r.problem(
+            f"the fingerprint disagrees with the packaged vectors ({', '.join(wrong)}); reinstall memlane"
+        )
+    folder = cfg.recall_dir
+    if not cfg.recall.snapshots:
+        r.info(f"snapshots off ([recall] snapshots = false); llm-harness recalls nothing from {folder}")
+        return
+    r.info(f"snapshots in {folder}" + ("" if folder.is_dir() else " (none yet: `memlane recall --refresh`)"))
+    if folder.is_dir() and _loose(folder):
+        r.warn(f"{folder} is open to other users (chmod 700)")
+    files = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    for path in files:
+        _check_snapshot(path, r)
+    if not (cfg.cloud_project.is_dir() or cfg.local_project.is_dir()):
+        return
+    have = {p.stem for p in files}
+    for name in recall.store_names(cfg):
+        if name not in have:
+            r.warn(f"no snapshot for scope {name}: `memlane recall --refresh`")
+        elif recall.stale(cfg, name):
+            r.info(f"{name}.json is older than a note of its scope: `memlane recall --refresh`")
+    short = recall.unguarded_local(cfg)
+    if short:
+        r.info(
+            f"{len(short)} local fact(s) under {recall.WORDS} words: not guarded by the fingerprint"
+            " (MEM-LOCAL catches copies of 8 words or more)"
+        )
+
+
 def run(cfg: Config, call_bm: bool = False, out: Out = print, runner: bm.Runner = bm.run) -> int:
     r = Report(out)
     r.out(f"memlane {__version__}")
@@ -269,6 +316,7 @@ def run(cfg: Config, call_bm: bool = False, out: Out = print, runner: bm.Runner 
     check_state(cfg, r)
     check_scan(cfg, r)
     check_observe(cfg, r)
+    check_recall(cfg, r)
     check_bm(cfg, r, call_bm, runner)
     r.out(f"{r.problems} problem(s), {r.warnings} warning(s)")
     return 1 if r.problems else 0
