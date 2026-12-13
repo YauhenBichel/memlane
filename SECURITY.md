@@ -135,9 +135,28 @@ llm-harness can keep a request that quotes one away from cloud models; they do n
 guessable fact, and a local fact under 8 words has none. Set `[recall] snapshots = false` to write
 none.
 
+## The metrics log
+
+`<state>/metrics.jsonl` (1.1.0) holds one line per recorded command: when, which command, how long,
+the exit status, a one-word status, and counts per scope slug. It never holds a fact's text, a
+title, a note path, a folder path (including the real folders `scopes.toml` maps to slugs), a
+session id, a model name or a secret. Before a line is written every key must match
+`[a-z][a-z0-9_]{0,47}`, every value must be a number, every scope must be a valid slug and the
+status a short word; anything else is dropped. The README lists every field. A test runs every
+recorded command over a store whose titles, texts, paths and session ids carry a canary and checks
+that the canary never reaches the file.
+
+The file is mode 0600 in a 0700 folder, opened with `O_NOFOLLOW` (a symlink is refused) and checked
+to be a regular file of this user. It rotates to one older file at `[metrics] max_bytes`. Slugs and
+counts still say something: which projects you worked on, when, and how big their memory is. Set
+`[metrics] enabled = false` (or `MEMLANE_METRICS=0`) to record nothing, and delete
+`metrics.jsonl*` to forget it.
+
 ## Network
 
-Apart from the observer's and the review's model above, memlane sends nothing over the network. Installing Basic Memory downloads about 376 MB of
+Apart from the observer's and the review's model above, and `memlane stats` asking llm-hops on this
+machine (loopback addresses only; it sends the window's start and receives trace summaries; set
+`[metrics] hops_url = ""` or pass `--no-hops` to skip it), memlane sends nothing over the network. Installing Basic Memory downloads about 376 MB of
 packages. Its hybrid search, which is off by default, downloads a 67 MB embedding model from Hugging
 Face on first use.
 

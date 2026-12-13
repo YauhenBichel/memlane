@@ -14,7 +14,7 @@ session start, from any folder, with no secrets and nothing leaving your machine
 - Search and write tools over MCP come from [Basic Memory](https://github.com/basicmachines-co/basic-memory),
   an optional add-on that memlane runs as a separate program, locked to your cloud-safe notes.
 
-Status: 1.0.1. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
+Status: 1.1.0. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
 
 ## Quick start (about 15 minutes)
 
@@ -141,6 +141,12 @@ max_markers = 50        # and so are the oldest beyond this many
 [recall]
 snapshots = true        # the snapshots llm-harness reads; false writes none
 # dir = ""              # set it if llm-harness has HARNESS_MEMORY_DIR
+
+[metrics]
+enabled = true          # <state>/metrics.jsonl, counts only; see "Monitoring"
+# max_bytes = 2000000   # then it moves to metrics.jsonl.1
+# tier_chars = 2000     # llm-harness's HARNESS_MEMORY_TIER_CHARS, if you changed it
+# hops_url = "http://127.0.0.1:11602"   # llm-hops on this machine; "" for off
 ```
 
 `MEMLANE_MODEL_URL` and `MEMLANE_MODEL` override `url` and `name` for one run.
@@ -328,6 +334,56 @@ llm-harness adds only to requests locked to the local model. It also holds finge
 A local fact under 8 words cannot be caught that way, and `doctor` counts them. Files are mode 0600;
 nothing is sent anywhere. The format is in [docs/recall-snapshot.md](docs/recall-snapshot.md).
 
+## Monitoring
+
+```bash
+memlane stats                     # the last 7 days
+memlane stats --since 24h --format json
+```
+
+Each recorded command appends one line to `~/.local/state/memlane/metrics.jsonl` (mode 0600, folder
+0700). The commands are `brief` (also as the SessionStart hook), `recall --refresh`,
+`observe --mark` and `--pending`, `review propose`, `show` and `apply`, `migrate --plan`, `--apply`
+and `--verify`, and `doctor`. `scan`, `stats`, `init`, `paths`, `mcp` and `recall` without
+`--refresh` record nothing. A line holds only these fields:
+
+| Field | What |
+| --- | --- |
+| `v`, `memlane` | the line's format (1) and memlane's version |
+| `ts`, `cmd`, `ms`, `exit`, `status`, `hook` | when (UTC, to the second), which command, how long, its exit status, a one-word status like `ok`, `offline` or `skipped`, and whether it ran as a hook |
+| `n` | counts: facts and characters briefed, notes quarantined; observer sessions `ok`, `skipped`, `failed`, `proposed` and `pending`; review `candidates`, `proposals`, `dropped`, `accepted`, `rejected`, `commits`; migrate's counts; doctor's `problems` and `warnings`; and the sizes `inbox`, `review_queue`, `review_open`, `observe_pending`, `observe_skipped`, `quarantined` |
+| `refresh` | a recall refresh: `ms`, snapshots `written`, `unchanged`, `removed`, `errors`, facts `held_back` and `flagged` by the scan, scan-cache misses (`scanned`) and hits (`cached`) |
+| `scopes` | per scope slug (`global`, `shop`): `ms`, `notes`, `held_back`, `error`, and for each tier (`cloud_reviewed`, `cloud`, `local`) its `_facts`, `_chars` and `_cut`; `brief_facts`; doctor's `store_notes` |
+
+Nothing else is written: no fact text, title, note path, folder path, session id or model name.
+Every key must be a short lower-case name and every value a number, or it is dropped; a scope must
+be a valid slug. `_cut` is how many of a tier's facts are past llm-harness's per-tier limit
+(`HARNESS_MEMORY_TIER_CHARS`, 2000 characters by default), counted the way llm-harness cuts: whole
+facts from the front, in UTF-16 units, stopping at the first that does not fit. Those facts never
+reach the model. memlane reads `HARNESS_MEMORY_TIER_CHARS` from its own environment, which may not
+be llm-harness's; set `[metrics] tier_chars` if you changed it there.
+
+At `max_bytes` (2 MB) the file moves to `metrics.jsonl.1`, replacing the older one. Writes are not
+locked: two commands rotating at the same moment can lose a line. A write that fails never fails the
+command, and `doctor` warns when the file is missing or cannot be written. Turn it off with
+`[metrics] enabled = false`, or for one run with `MEMLANE_METRICS=0`; delete the files to forget.
+Recording costs under 3 ms per command on a 500-note store (`tools/bench_metrics.py`).
+
+`memlane stats` prints p50 and p95 per command against the window before it, recall refresh times
+per scope and the scan-cache hit rate, the latest tier counts, the observer's runs and queue, and a
+"what to fix" list from fixed rules:
+
+- `brief` p95 over 200 ms, or recall refresh p95 over 1000 ms;
+- a tier with more than half of its facts cut off;
+- observer runs that failed;
+- the review queue grew by 5 or more in the window;
+- facts the scan holds back, notes in quarantine, notes waiting in an inbox;
+- any recorded command that failed.
+
+If llm-hops runs on this machine (`hops_url`, loopback only, 0.4 s timeout; its token from
+`LLM_HOPS_TOKEN`), `stats` also asks it how many llm-harness requests carried memory facts and
+their p95; otherwise it says `unavailable`. `--no-hops` skips it.
+
 ## Moving Claude Code's auto-memory in
 
 ```bash
@@ -375,6 +431,7 @@ in its folder's project. The same fact found in two or more folders is always gl
 | `memlane mcp [--project P] [--print-cmd]` | Basic Memory's MCP server, locked to one project |
 | `memlane mcp-config cursor\|codex\|claude-desktop [--command PATH]` | Print the MCP entry for another client; edits nothing |
 | `memlane reindex [--project P\|all] [--rebuild]` | Re-index Basic Memory |
+| `memlane stats [--since 7d] [--format text\|json] [--no-hops]` | Latencies, counts and what to fix, from the local metrics log |
 | `memlane paths` | Config, state and store paths as JSON |
 
 ## Contributing
