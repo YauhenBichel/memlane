@@ -12,6 +12,13 @@ from memlane import config, store
 from memlane.config import Config
 
 
+@pytest.fixture(autouse=True)
+def _no_real_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test without the fake user writes no metrics line (it would land in the real state folder);
+    the `env` fixture turns them back on, under tmp_path."""
+    monkeypatch.setenv("MEMLANE_METRICS", "0")
+
+
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """A fake user: HOME and the XDG folders under tmp_path, also set in os.environ."""
@@ -24,7 +31,15 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         "XDG_CACHE_HOME": str(home / ".cache"),
         "PATH": "/usr/bin:/bin",
     }
-    for key in ("MEMLANE_HOME", "MEMLANE_BM", "MEMLANE_LLM_HARNESS_RULES", "CLAUDE_CONFIG_DIR"):
+    for key in (
+        "MEMLANE_HOME",
+        "MEMLANE_BM",
+        "MEMLANE_LLM_HARNESS_RULES",
+        "CLAUDE_CONFIG_DIR",
+        "MEMLANE_METRICS",
+        "HARNESS_MEMORY_TIER_CHARS",
+        "LLM_HOPS_TOKEN",
+    ):
         monkeypatch.delenv(key, raising=False)
     for key, value in values.items():
         monkeypatch.setenv(key, value)

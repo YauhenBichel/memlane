@@ -73,6 +73,26 @@ class RecallConfig:
     dir: Path | None = None  # default <state>/recall; set it when llm-harness has HARNESS_MEMORY_DIR
 
 
+# llm-harness's default per-tier recall budget (src/recall.ts DEFAULT_TIER_CHARS).
+HARNESS_TIER_CHARS = 2000
+METRICS_MAX_BYTES = 2_000_000
+HOPS_URL = "http://127.0.0.1:11602"
+
+
+@dataclass(frozen=True)
+class MetricsConfig:
+    """`[metrics]`: the local metrics log `<state>/metrics.jsonl` and `memlane stats` (row 161).
+
+    Counts and durations only; see SECURITY.md for every field. `tier_chars` is the budget
+    llm-harness cuts each recall tier to: HARNESS_MEMORY_TIER_CHARS when set in memlane's
+    environment, else this setting, else llm-harness's default."""
+
+    enabled: bool = True
+    max_bytes: int = METRICS_MAX_BYTES  # then metrics.jsonl becomes metrics.jsonl.1 (one generation)
+    tier_chars: int = HARNESS_TIER_CHARS
+    hops_url: str = HOPS_URL  # llm-hops on this machine, read only by `memlane stats`; "" turns it off
+
+
 @dataclass(frozen=True)
 class Config:
     store: Path
@@ -90,6 +110,11 @@ class Config:
     model: ModelConfig = field(default_factory=ModelConfig)
     observe: ObserveConfig = field(default_factory=ObserveConfig)
     recall: RecallConfig = field(default_factory=RecallConfig)
+    metrics: MetricsConfig = field(default_factory=MetricsConfig)
+
+    @property
+    def metrics_file(self) -> Path:
+        return self.state_dir / "metrics.jsonl"
 
     @property
     def recall_dir(self) -> Path:
@@ -217,6 +242,44 @@ def _recall(raw: Mapping[str, Any], env: Mapping[str, str]) -> RecallConfig:
     return RecallConfig(snapshots=snapshots, dir=paths.expand(folder, env) if folder else None)
 
 
+def _harness_tier_chars(value: str | None) -> int | None:
+    """HARNESS_MEMORY_TIER_CHARS as llm-harness reads it: a positive integer, else unset."""
+    try:
+        n = int(str(value).strip())
+    except ValueError:
+        return None
+    return n if n > 0 else None
+
+
+def _int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _metrics(raw: Mapping[str, Any], env: Mapping[str, str]) -> MetricsConfig:
+    if not isinstance(raw, Mapping):
+        raise ConfigError("[metrics] must be a table")
+    enabled = raw.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ConfigError("[metrics] enabled must be true or false")
+    if str(env.get("MEMLANE_METRICS", "")).strip().lower() in ("0", "off", "false", "no"):
+        enabled = False
+    max_bytes = raw.get("max_bytes", METRICS_MAX_BYTES)
+    if not _int(max_bytes) or not 10_000 <= max_bytes <= 100_000_000:
+        raise ConfigError("[metrics] max_bytes must be an integer between 10000 and 100000000")
+    tier = raw.get("tier_chars", HARNESS_TIER_CHARS)
+    if isinstance(tier, bool) or not isinstance(tier, int) or tier < 1:
+        raise ConfigError("[metrics] tier_chars must be a positive integer")
+    hops = raw.get("hops_url", HOPS_URL)
+    if not isinstance(hops, str):
+        raise ConfigError("[metrics] hops_url must be a string")
+    return MetricsConfig(
+        enabled=enabled,
+        max_bytes=max_bytes,
+        tier_chars=_harness_tier_chars(env.get("HARNESS_MEMORY_TIER_CHARS")) or tier,
+        hops_url=hops.strip(),
+    )
+
+
 def load(env: Mapping[str, str] | None = None) -> Config:
     env = os.environ if env is None else env
     cdir = paths.config_dir(env)
@@ -240,6 +303,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         model=_model(raw.get("model") or {}, env),
         observe=_observe(raw.get("observe") or {}, env),
         recall=_recall(raw.get("recall") or {}, env),
+        metrics=_metrics(raw.get("metrics") or {}, env),
     )
 
 
@@ -286,6 +350,14 @@ max_markers = 50      # and so are the oldest beyond this many
 # clients and the fingerprints of local facts its MEM-LOCAL guard checks. Nothing is sent anywhere.
 snapshots = true
 # dir = ""            # set to llm-harness's HARNESS_MEMORY_DIR if you changed it
+
+[metrics]
+# <state>/metrics.jsonl (0600): one line per command with its time, duration, exit status and counts.
+# Never a fact's text, a title, a note path or a folder path. Read it with `memlane stats`.
+enabled = true
+# max_bytes = 2000000   # then it moves to metrics.jsonl.1 (one old file is kept)
+# tier_chars = 2000     # llm-harness's HARNESS_MEMORY_TIER_CHARS, if you changed it
+# hops_url = "http://127.0.0.1:11602"   # llm-hops on this machine, for `memlane stats`; "" for off
 
 # The observer's model: any OpenAI-compatible server on this machine. No default; nothing is downloaded.
 # `memlane init --model` looks for Ollama, LM Studio, llama.cpp and llm-harness on their usual ports.
