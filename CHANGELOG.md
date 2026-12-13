@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+Monitoring (backlog row 161): a local metrics log and `memlane stats`.
+
+- Each recorded command (`brief` and its hook, `recall --refresh`, `observe --mark` and `--pending`,
+  `review propose|show|apply`, `migrate --plan|--apply|--verify`, `doctor`) appends one line to
+  `<state>/metrics.jsonl`: time, command, duration, exit status, a one-word status and counts only.
+  No fact text, title, note path, folder path or secret; keys and values are checked before writing.
+  The README lists every field.
+- Counts include recall refresh times per scope, scan-cache hits and misses, each tier's facts and
+  characters and how many are past llm-harness's per-tier limit (`HARNESS_MEMORY_TIER_CHARS`, 2000;
+  counted as llm-harness cuts, in UTF-16 units), facts the scan holds back, observer results and
+  queue, inbox and review-queue sizes, and notes per scope.
+- The file is 0600 in a 0700 folder, refuses symlinks, rotates at `[metrics] max_bytes` (2 MB) to one
+  older file, and a failed write never fails the command. `[metrics] enabled = false` or
+  `MEMLANE_METRICS=0` turns it off. A config error writes nothing.
+- `memlane stats [--since 7d] [--format text|json] [--no-hops]`: p50/p95 per command with the trend
+  against the window before, refresh and tier details, and a "what to fix" list from fixed rules
+  (README, "Monitoring"). JSON schema `memlane-stats/1`. Optionally asks llm-hops on this machine
+  (loopback only, 0.4 s timeout) how many llm-harness requests carried memory; "unavailable"
+  otherwise. llm-hops does not list the `memory` attribute in its trace summaries yet, so today this
+  always reads "unavailable".
+- `doctor` has a metrics section: it warns when the file is missing or cannot be written.
+- `tools/bench_metrics.py` measures the cost: under 3 ms per command on a 500-note, 30-scope store
+  (budget 5 ms). The tier counts got an ASCII fast path for that.
+
 ## 1.0.1 (unreleased)
 
 Faster recall refresh (backlog row 160). Measured with `tools/bench_recall.py` on a synthetic store
