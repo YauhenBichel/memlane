@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.1 (unreleased)
+
+Faster recall refresh (backlog row 160). Measured with `tools/bench_recall.py` on a synthetic store
+of 500 notes, 30 scopes and 170 global facts of about 3 KB each: a full `memlane recall --refresh`
+went from 29.1 s to 3.1 s cold and 0.18 s warm, and the brief-path refresh with a scan from 7.9 s
+to 0.045 s.
+
+- The cause: detect-secrets' Base64 and Hex high-entropy plugins ran on every fact (one line of
+  about 3 KB), and their findings were then discarded. They are now switched off before the scan;
+  the other plugins and memlane's own rules find the same as before.
+- A scan cache, `<state>/recall-scan-cache.v1` (0600, hashes only, no text), remembers facts found
+  clean. Its keys are bound to the scanner's identity (memlane version, rules, detect-secrets
+  version), so an upgrade or a rule change rescans everything. Flagged facts are never cached.
+  See docs/recall-snapshot.md.
+- Fix: the refresh after `memlane brief` (and its SessionStart hook) ran with no scanner, so a
+  flagged cloud fact the briefing had not scanned this time went back into the `global` and project
+  snapshots. That refresh now scans, through the cache.
+- Global facts are read once per refresh instead of once per scope.
+- `tools/bench_recall.py`: the benchmark, with `--profile`.
+- After upgrading, run `memlane recall --refresh` once to warm the cache; otherwise the first
+  session start scans `global` and the current project once.
+
 ## 1.0.0 (unreleased)
 
 Other clients and the 1.0 release (design 12, P7). VS Code, Zed and Windsurf are left for later.
