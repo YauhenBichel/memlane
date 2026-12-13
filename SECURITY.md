@@ -59,6 +59,23 @@ Claude Code settings. If you want a harder boundary, add deny rules yourself, fo
 
 Adjust the paths if your store (`memlane paths` prints it) or `XDG_STATE_HOME` is elsewhere.
 
+## Other clients: Cursor, Codex, Claude Desktop
+
+`memlane mcp-config cursor|codex|claude-desktop` prints an MCP entry and edits nothing: you paste it
+yourself. The entry always starts `memlane mcp --project memory`, with the same checks as above, so
+these clients only ever reach the cloud-safe notes; there is no option to serve `memory-local`,
+because these clients send what they read to their own cloud models. The entry carries memlane's
+folder variables (paths only) and `BASIC_MEMORY_MCP_PROJECT=memory`, never a key or a token.
+
+Here too the lock is a guardrail, not a boundary. Cursor's and Codex's agents can read files and run
+commands in a shell, which bypasses any MCP lock. memlane cannot add deny rules to these clients; if
+you want a harder boundary, use their own controls (Cursor's ignore files, Codex's sandbox and
+approval settings) to keep them out of `memory-local/` and `$XDG_STATE_HOME/memlane/bm/local/`.
+
+`memlane brief` prints the briefing for you to paste (or `--format json` for a script). It holds the
+same cloud-safe facts as Claude Code's briefing. Do not write it into a file that is committed, such
+as `.cursor/rules` or `AGENTS.md`.
+
 ## The observer's model
 
 The observer (0.3.0, optional) is the only part of memlane that sends text to a model. These rules
@@ -120,7 +137,7 @@ none.
 
 ## Network
 
-Apart from the observer's model above, memlane sends nothing over the network. Installing Basic Memory downloads about 376 MB of
+Apart from the observer's and the review's model above, memlane sends nothing over the network. Installing Basic Memory downloads about 376 MB of
 packages. Its hybrid search, which is off by default, downloads a 67 MB embedding model from Hugging
 Face on first use.
 
@@ -132,4 +149,4 @@ report: describe the problem with made-up data.
 
 ## Supported versions
 
-The latest 0.x release.
+The latest 1.x release. Fixes are not backported to 0.x releases.

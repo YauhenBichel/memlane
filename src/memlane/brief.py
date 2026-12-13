@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from . import scopes, state
 from .config import HARD_CAP, Config
@@ -38,6 +39,7 @@ class Briefing:
     status: str = ""
     shown: list[Note] = field(default_factory=list)
     quarantined: int = 0
+    scope: str = ""
 
     @property
     def chars(self) -> int:
@@ -130,6 +132,7 @@ def build(cfg: Config, cwd: Path, scanner: Scanner | None = None, now: float | N
     locals_, moved_p = _scan_changed(cfg, locals_, since, scanner)
 
     briefing = _assemble(cfg, globals_, locals_, slug)
+    briefing.scope = scope
     briefing.quarantined = moved_g + moved_p
     if briefing.quarantined:
         briefing.status += f"; {briefing.quarantined} note(s) quarantined, see `memlane doctor`"
@@ -170,3 +173,34 @@ def _assemble(cfg: Config, globals_: list[Note], locals_: list[Note], slug: str)
     if g_rest:
         status += f"; pinned global facts exceed {budget.global_chars:,} chars"
     return Briefing(context=context, status=status, shown=shown)
+
+
+JSON_SCHEMA = "memlane-brief/1"
+
+
+def as_json(briefing: Briefing, version: str) -> dict[str, Any]:
+    """`brief --format json`, for another tool's session hook or system prompt.
+
+    `context` is what to give a model: fenced, capped and the same text the Claude Code hook
+    sends. `facts` lists the facts in it, for tools that render their own; their text is not
+    escaped, so put it inside a fence of your own before a model sees it.
+    """
+    return {
+        "schema": JSON_SCHEMA,
+        "generator": f"memlane {version}",
+        "scope": briefing.scope,
+        "status": briefing.status,
+        "chars": briefing.chars,
+        "context": briefing.context,
+        "facts": [
+            {
+                "title": n.title,
+                "type": n.type,
+                "scope": n.scope or briefing.scope,
+                "pin": n.pin,
+                "text": n.text,
+            }
+            for n in briefing.shown
+        ],
+        "quarantined": briefing.quarantined,
+    }

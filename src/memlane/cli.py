@@ -14,6 +14,7 @@ from typing import Any
 from . import (
     __version__,
     brief,
+    clients,
     config,
     doctor,
     init,
@@ -126,7 +127,9 @@ def cmd_brief(args: argparse.Namespace) -> int:
         cfg = config.load()
         cwd = Path(args.cwd or os.getcwd())
         result = brief.build(cfg, cwd, _scanner(cfg))
-        if result.context:
+        if args.format == "json":
+            print(json.dumps(brief.as_json(result, __version__), ensure_ascii=False))
+        elif result.context:
             print(result.context)
         print(result.status, file=sys.stderr)
         try:
@@ -425,6 +428,22 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return bm.exec_mcp(cfg, args.project)
 
 
+def cmd_mcp_config(args: argparse.Namespace) -> int:
+    from . import bm
+
+    client = clients.CLIENTS[args.client]
+    command = args.command_path or clients.memlane_command()
+    print(clients.render(client, clients.entry(command)), end="")
+    problem = None
+    try:
+        spec = bm.mcp_spec(config.load(), paths.PROJECT_CLOUD)
+        problem = spec.get("reason") if spec.get("argv") is None else None
+    except config.ConfigError as exc:
+        problem = f"memlane's config does not load ({exc}); run `memlane doctor`"
+    print(clients.help_text(client, command, problem), file=sys.stderr)
+    return 0
+
+
 def cmd_reindex(args: argparse.Namespace) -> int:
     from . import bm
 
@@ -469,6 +488,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--hook", action="store_true", help="Claude Code SessionStart hook mode (JSON, always exit 0)"
     )
     p.add_argument("--cwd", help="the folder to brief for (default: the current one)")
+    p.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default=None,
+        help="text (default: the fenced briefing) or json (for another tool's hook); not with --hook",
+    )
     p.set_defaults(func=cmd_brief)
 
     p = sub.add_parser("recall", help="the recall snapshots llm-harness reads: status, or --refresh")
@@ -561,6 +586,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_mcp)
 
+    p = sub.add_parser(
+        "mcp-config", help="print the MCP entry for Cursor, Codex or Claude Desktop (edits no file)"
+    )
+    p.add_argument("client", choices=list(clients.CLIENTS), help="the client to print the entry for")
+    p.add_argument(
+        "--command",
+        dest="command_path",
+        metavar="PATH",
+        help="the memlane command to put in the entry (default: its full path on PATH)",
+    )
+    p.set_defaults(func=cmd_mcp_config)
+
     p = sub.add_parser("reindex", help="re-index Basic Memory after files changed outside it (slow)")
     p.add_argument("--project", choices=[*paths.PROJECTS, "all"], default="all")
     p.add_argument(
@@ -581,6 +618,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "scan" and not (args.staged or args.all or args.paths):
         parser.error("scan needs --staged, --all or paths")
+    if args.command == "brief" and args.hook and args.format:
+        parser.error("brief: --format is for scripts; --hook always prints Claude Code's hook JSON")
     try:
         result: int = args.func(args)
     except config.ConfigError as exc:

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.0 (unreleased)
+
+Other clients and the 1.0 release (design 12, P7). VS Code, Zed and Windsurf are left for later.
+
+- `memlane mcp-config cursor|codex|claude-desktop [--command PATH]` prints the MCP entry for that
+  client: JSON `mcpServers` for Cursor and Claude Desktop, a `[mcp_servers.basic-memory]` TOML table
+  for Codex (with `startup_timeout_sec = 30`). It names memlane by its full path, carries only the
+  folder variables that are set plus `BASIC_MEMORY_MCP_PROJECT=memory`, and always serves `memory`,
+  never `memory-local`. It only prints: where to paste it goes to stderr, and no config is edited.
+- `memlane brief --format text|json`: the JSON form (`memlane-brief/1`) holds the scope, status,
+  size, the fenced context and each briefed fact, for scripts and other clients' hooks. `--format`
+  and `--hook` cannot be combined.
+- README: a 15-minute start for Cursor or Codex users without Claude Code, with Ollama optional.
+- SECURITY.md: the other clients, and the guardrail-not-a-boundary rule for them; 1.x supported.
+- `tools/clean_account_check.py` and `docs/clean-account-test.md`: the hand-run acceptance test in a
+  new Linux account. The script refuses a store it did not seed.
+- PyPI classifier `Development Status :: 4 - Beta` until the clean-account test has passed.
+
 ## 0.6.0 (unreleased)
 
 Recall snapshots for llm-harness (design 8.1, P6). The design numbers this step 0.5.0; since the
