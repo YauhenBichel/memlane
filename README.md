@@ -1,7 +1,14 @@
 # memlane
 
-One local fact store for your LLM sessions: a bounded briefing of your standing facts at every
-session start, from any folder, with no secrets and nothing leaving your machine.
+One local, git-backed fact store for your LLM coding sessions: a bounded briefing at every session
+start, secret-scanned, private notes never leave your machine. Claude Code, Cursor, Codex.
+
+Facts you mark `sensitivity: cloud` are briefed to the cloud model you use (that is their job);
+private notes stay on your machine.
+
+![memlane demo: init, brief, a fact held back by the secret scanner, doctor, stats](docs/demo/demo.gif)
+
+([Demo source](docs/demo/demo.tape), made-up facts in a throwaway home. [Benchmarks](docs/benchmarks.md).)
 
 - Your facts are plain Markdown files in `~/memlane`, kept in git.
 - Only notes you mark `sensitivity: cloud` can reach a cloud model. Private notes live in a separate
@@ -14,7 +21,7 @@ session start, from any folder, with no secrets and nothing leaving your machine
 - Search and write tools over MCP come from [Basic Memory](https://github.com/basicmachines-co/basic-memory),
   an optional add-on that memlane runs as a separate program, locked to your cloud-safe notes.
 
-Status: 1.2.0. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
+Status: 1.2.1. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
 
 ## Quick start (about 15 minutes)
 
@@ -453,6 +460,7 @@ in its folder's project. The same fact found in two or more folders is always gl
 | `memlane mcp-config cursor\|codex\|claude-desktop [--command PATH]` | Print the MCP entry for another client; edits nothing |
 | `memlane reindex [--project P\|all] [--rebuild]` | Re-index Basic Memory |
 | `memlane stats [--since 7d] [--format text\|json] [--no-hops]` | Latencies, counts and what to fix, from the local metrics log |
+| `memlane bench [--facts N] [--repeat N] [--format text\|json]` | Time refresh and brief on a throwaway synthetic store ([docs/benchmarks.md](docs/benchmarks.md)); never reads yours |
 | `memlane paths` | Config, state and store paths as JSON |
 
 ## Contributing
