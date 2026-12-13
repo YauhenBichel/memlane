@@ -62,6 +62,10 @@ class ObserveConfig:
     max_markers: int = 50
 
 
+RECALL_LINE_CHARS = 200
+RECALL_LINE_MIN, RECALL_LINE_MAX = 80, 2000
+
+
 @dataclass(frozen=True)
 class RecallConfig:
     """`[recall]`: the snapshots llm-harness reads (design 8.1).
@@ -71,6 +75,9 @@ class RecallConfig:
 
     snapshots: bool = True
     dir: Path | None = None  # default <state>/recall; set it when llm-harness has HARNESS_MEMORY_DIR
+    # Each cloud fact is one line of at most this many characters (title, first sentence, note
+    # name), so at least tier_chars // line_chars of them fit in one llm-harness tier.
+    line_chars: int = RECALL_LINE_CHARS
 
 
 # llm-harness's default per-tier recall budget (src/recall.ts DEFAULT_TIER_CHARS).
@@ -239,7 +246,20 @@ def _recall(raw: Mapping[str, Any], env: Mapping[str, str]) -> RecallConfig:
     if not isinstance(snapshots, bool):
         raise ConfigError("[recall] snapshots must be true or false")
     folder = str(raw.get("dir") or "").strip()
-    return RecallConfig(snapshots=snapshots, dir=paths.expand(folder, env) if folder else None)
+    line_chars = raw.get("line_chars", RECALL_LINE_CHARS)
+    if (
+        isinstance(line_chars, bool)
+        or not isinstance(line_chars, int)
+        or not RECALL_LINE_MIN <= line_chars <= RECALL_LINE_MAX
+    ):
+        raise ConfigError(
+            f"[recall] line_chars must be an integer from {RECALL_LINE_MIN} to {RECALL_LINE_MAX}"
+        )
+    return RecallConfig(
+        snapshots=snapshots,
+        dir=paths.expand(folder, env) if folder else None,
+        line_chars=line_chars,
+    )
 
 
 def _harness_tier_chars(value: str | None) -> int | None:
@@ -350,6 +370,7 @@ max_markers = 50      # and so are the oldest beyond this many
 # clients and the fingerprints of local facts its MEM-LOCAL guard checks. Nothing is sent anywhere.
 snapshots = true
 # dir = ""            # set to llm-harness's HARNESS_MEMORY_DIR if you changed it
+# line_chars = 200    # each cloud fact is one line of at most this many characters (80 to 2000)
 
 [metrics]
 # <state>/metrics.jsonl (0600): one line per command with its time, duration, exit status and counts.

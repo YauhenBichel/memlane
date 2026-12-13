@@ -145,8 +145,9 @@ def test_a_flagged_fact_is_never_cached(cfg: Config, write_note) -> None:  # typ
     data = json.loads(_cache(cfg).read_bytes())
     assert len(data["clean"]) == 3
     flagged = f"leak: Config: {SECRET_LINE}"
-    assert _probe(cfg).clean(flagged) is False
-    assert _probe(cfg).clean("fine: A fine fact about the build cache.") is True
+    assert _probe(cfg).clean(f"{flagged}\n{flagged} (note: leak)") is False
+    fine = "fine: A fine fact about the build cache."
+    assert _probe(cfg).clean(f"{fine}\n{fine} (note: fine)") is True
 
 
 def _probe(cfg: Config) -> recall.ScanCache:
