@@ -14,7 +14,7 @@ session start, from any folder, with no secrets and nothing leaving your machine
 - Search and write tools over MCP come from [Basic Memory](https://github.com/basicmachines-co/basic-memory),
   an optional add-on that memlane runs as a separate program, locked to your cloud-safe notes.
 
-Status: 0.3.0, alpha. macOS and Linux, Python 3.10 to 3.13.
+Status: 1.0.0. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
 
 ## Quick start (about 15 minutes)
 
@@ -182,17 +182,69 @@ refuses and exits 1, and `/mcp` in Claude Code shows the server as failed.
 a shell. If you want a harder boundary, add `permissions.deny` rules yourself; see
 [SECURITY.md](SECURITY.md). memlane never edits your Claude Code settings.
 
-## Other clients
+## Other clients: Cursor, Codex, Claude Desktop
 
-The briefing is plain text (`memlane brief`), and the MCP server is a normal stdio server
-(`memlane mcp --print-cmd` shows the command and environment).
+memlane works without Claude Code and without any server of your own. In about 15 minutes, with
+Cursor or Codex and (optionally) Ollama on your machine, you get search over your notes through MCP
+and a briefing for each project.
 
-- **Codex CLI**: add a `[mcp_servers.memlane]` table to `~/.codex/config.toml` with `command = "memlane"`
-  and `args = ["mcp"]`.
-- **Claude Desktop**: add the same command under `mcpServers` in
-  `~/Library/Application Support/Claude/claude_desktop_config.json`.
-- **Local models** (for example Ollama at `http://localhost:11434/v1/`): these may also use
-  `memlane mcp --project memory-local`, because nothing leaves the machine.
+```bash
+# install uv first: https://docs.astral.sh/uv/getting-started/installation/
+uv tool install memlane
+memlane init --with basic-memory   # the store, the config, and Basic Memory for MCP search
+memlane mcp-config cursor          # or: memlane mcp-config codex | claude-desktop
+```
+
+`memlane mcp-config` only prints. It never edits a client's config: the entry goes to stdout and a
+note on where to paste it goes to stderr.
+
+- **Cursor**: paste the `basic-memory` entry under `mcpServers` in `~/.cursor/mcp.json` (every
+  project) or `.cursor/mcp.json` (one project), then turn the server on in Cursor's MCP settings.
+- **Codex CLI**: append the `[mcp_servers.basic-memory]` table to `~/.codex/config.toml` (or
+  `$CODEX_HOME/config.toml`). It sets `startup_timeout_sec = 30`, because Basic Memory takes a few
+  seconds to start.
+- **Claude Desktop** (macOS): paste the entry under `mcpServers` in
+  `~/Library/Application Support/Claude/claude_desktop_config.json` and restart the app.
+
+The entry names memlane by its full path and carries only the variables that move memlane's
+folders, because desktop apps do not see your shell's environment. Run `memlane mcp-config` again
+after you move memlane or its folders.
+
+To check it: ask the client to search your memory for a word from one of your notes. It should find
+the note in `memory/`; it must never find anything from `memory-local/`.
+
+**Only the cloud-safe notes are served.** Cursor, Codex and Claude Desktop send what they read to
+their cloud models, so the entry always serves the `memory` project, never `memory-local`. As with
+Claude Code, this lock is a guardrail, not a sandbox: an agent that can read files or run a shell can
+still open `memory-local/` directly. See [SECURITY.md](SECURITY.md).
+
+### The briefing in other clients
+
+These clients have no session-start hook, so you hand the briefing over yourself:
+
+```bash
+memlane brief --cwd .                    # plain text: paste it as the first message
+codex "$(memlane brief --cwd .)"         # Codex: start a session with it
+memlane brief --cwd . --format json      # for scripts and other tools' hooks
+```
+
+The JSON form (`"schema": "memlane-brief/1"`) holds the fenced `context` and each fact with its
+title, type, scope and text; fence a fact's text yourself if you use it on its own.
+
+Do not write the briefing into a repository's `.cursor/rules`, `AGENTS.md` or any other file that is
+committed: it holds your private notes.
+
+### Ollama (optional)
+
+`memlane review propose` (and the observer, which needs Claude Code) can use a model on your own
+machine, such as Ollama; nothing else in memlane calls a model:
+
+```bash
+ollama pull qwen2.5:7b-instruct          # any instruct model you like
+memlane init --model                     # finds the model server on this machine
+```
+
+This does not change where Cursor or Codex send your prompts: their models stay theirs.
 
 ## The observer
 
@@ -314,13 +366,14 @@ in its folder's project. The same fact found in two or more folders is always gl
 | --- | --- |
 | `memlane init [--root DIR] [--with basic-memory] [--hybrid-search] [--model] [--yes]` | Create the store, its git repositories and config; `--model` picks the observer's model |
 | `memlane doctor [--bm]` | Paths, counts, scan results, Basic Memory checks |
-| `memlane brief [--hook] [--cwd DIR]` | The briefing for a folder |
+| `memlane brief [--hook \| --format text\|json] [--cwd DIR]` | The briefing for a folder; `--format json` for scripts |
 | `memlane scan [--staged \| --all] [PATH ...]` | Secrets and private data: path, line and rule id only |
 | `memlane migrate --plan [--source DIR] [--out DIR] \| --apply PLAN.json [--dry-run] \| --verify PLAN.json` | Plan, apply and verify the move of Claude Code's auto-memory |
 | `memlane observe --mark \| --pending [--detach] [--max N]` | The observer: mark a finished session, or summarise pending ones |
 | `memlane review propose [--no-model] \| show [--review R] [--include-local] \| apply [--accept N] [--reject N] [--dry-run]` | Stale-fact review: propose, show, apply with one commit |
 | `memlane recall [--refresh] [--scope S]` | The recall snapshots llm-harness reads: status, or rewrite them |
 | `memlane mcp [--project P] [--print-cmd]` | Basic Memory's MCP server, locked to one project |
+| `memlane mcp-config cursor\|codex\|claude-desktop [--command PATH]` | Print the MCP entry for another client; edits nothing |
 | `memlane reindex [--project P\|all] [--rebuild]` | Re-index Basic Memory |
 | `memlane paths` | Config, state and store paths as JSON |
 
