@@ -1,4 +1,4 @@
-# Open points for 0.1.0 to 0.6.0
+# Open points for 0.1.0 to 1.0.0
 
 What the tests cannot show yet, and who checks it.
 
@@ -31,3 +31,10 @@ What the tests cannot show yet, and who checks it.
 | Snapshots are on by default (`[recall] snapshots = true`) | Chosen because they feed MEM-LOCAL; set it to false to write none | Owner, decide |
 | A snapshot over 4 MiB keeps the previous file and reports an error | Conservative choice in 0.6.0; llm-harness would ignore the whole file and its fingerprints | Owner, decide |
 | Publishing 0.6.0 to PyPI | Same publisher, tag `memlane--v0.6.0` | Owner |
+| `mcp-config` has no option to serve `memory-local` to a client that runs only local models | Conservative choice in 1.0.0: it always serves `memory`; design 10.2 says these clients may reach cloud models | Owner, decide |
+| Codex's `startup_timeout_sec` key in the printed `[mcp_servers.basic-memory]` table | Set to 30 from Codex's documented MCP options, not checked against a running Codex; if Codex ignores it, its default (10 s) may be too short for Basic Memory | Owner, clean-account test |
+| Claude Desktop's config path on Linux | `mcp-config claude-desktop` names the macOS path only | Owner |
+| Search through MCP in a real Cursor and a real Codex session | Tested with a fake MCP server; `tools/clean_account_check.py` drives the real server the printed entry starts, not the client | Owner, clean-account test |
+| The Linux clean-account test: a new user, Cursor or Codex plus Ollama, no Claude Code, no yserver, search and a briefing in under 15 minutes | Steps in `docs/clean-account-test.md`; not run yet | Owner |
+| PyPI classifier for 1.0.0 | Conservative choice: `Development Status :: 4 - Beta` until the clean-account test passes; `5 - Production/Stable` after | Owner, decide |
+| Publishing 1.0.0 to PyPI | Same publisher, tag `memlane--v1.0.0`, after the clean-account test | Owner |
