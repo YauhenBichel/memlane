@@ -98,10 +98,23 @@ slowly. It guards with the union of the fingerprints of every snapshot in the fo
 ## When memlane writes
 
 - `memlane recall --refresh [--scope S]`: every scope, or one; scans the cloud facts first.
-- `memlane brief` (and its SessionStart hook): `global` and the current project, without a second
-  scan (the briefing has just scanned the changed notes). A failure never fails the hook.
+- `memlane brief` (and its SessionStart hook): `global` and the current project. It scans their
+  cloud facts too, since the briefing scans only the notes changed since its last scan; facts
+  already known clean are skipped through the scan cache (below). A failure never fails the hook.
 - After `memlane migrate --apply` and `memlane review apply` (not with `--dry-run`): every scope. A
   failure prints a warning; the command still succeeds.
 - `[recall] snapshots = false` writes none.
+
+## The scan cache
+
+`<state>/recall-scan-cache.v1` (mode 0600, in the 0700 state folder) lets a refresh skip facts it
+has already scanned and found clean. It holds only SHA-256 hashes, each over the scanner's identity
+and the fact's exact text, and never any text. The identity covers the memlane version, the
+vendored rules, the extra rules from config, the detect-secrets version and the skip settings, so
+an upgrade or a rule change makes every fact be scanned again. Flagged facts are never cached and
+are scanned on every refresh. A cache file that is not a regular file of yours, is readable by
+others, is too large, or is not the expected JSON is ignored and rewritten. A full refresh drops
+hashes it no longer used; a one-scope or brief refresh keeps them. Deleting the file is safe: the
+next refresh scans everything once.
 
 `memlane recall` and `memlane doctor` check the files the way llm-harness does and print counts only.

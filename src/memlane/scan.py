@@ -7,18 +7,25 @@ deleted, never recalled); the owner looks at them and moves them back or removes
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import cached_property
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from . import paths, privacy
+from . import __version__, paths, privacy
 
-# The entropy plugins flag git SHAs and content hashes, which notes quote all the time.
+# The entropy plugins flag git SHAs and content hashes, which notes quote all the time. They are
+# switched off (by class name) rather than run and their findings dropped: each plugin's findings
+# are judged on their own, so the other plugins find the same, and an entropy plugin on a long
+# line costs most of a scan (row 160). Their findings are still dropped, should one ever run.
 _DS_SKIP = {"Base64 High Entropy String", "Hex High Entropy String"}
+_DS_SKIP_PLUGINS = ("Base64HighEntropyString", "HexHighEntropyString")
 
 
 @dataclass(frozen=True)
@@ -46,18 +53,47 @@ def detect_secrets_available() -> bool:
     return True
 
 
+def _detect_secrets_version() -> str:
+    try:
+        return metadata.version("detect-secrets")
+    except metadata.PackageNotFoundError:
+        return ""
+
+
 class Scanner:
     def __init__(self, extra_rules: Iterable[dict[str, Any]] = (), use_detect_secrets: bool = True) -> None:
-        self.rules = privacy.load_rules(extra_rules)
+        extra = list(extra_rules)
+        self.rules = privacy.load_rules(extra)
         wanted = use_detect_secrets
         self.with_ds = wanted and detect_secrets_available()
+        self._extra = extra
+
+    @cached_property
+    def identity(self) -> str:
+        """SHA-256 of everything that decides a verdict: memlane's version, the vendored rules, your
+        own rules, and detect-secrets (on or off, its version, the skipped plugins). A cached verdict
+        counts only under the same identity, so new rules or a new detect-secrets mean a new scan."""
+        blob = json.dumps(
+            {
+                "memlane": __version__,
+                "rules": privacy.vendored_ruleset(),
+                "extra": self._extra,
+                "ds_version": _detect_secrets_version() if self.with_ds else None,
+                "skip": sorted(_DS_SKIP),
+                "off": sorted(_DS_SKIP_PLUGINS),
+            },
+            sort_keys=True,
+            default=str,
+        )
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
     def _detect_secrets(self, text: str) -> list[privacy.Hit]:
         from detect_secrets.core.scan import scan_line
         from detect_secrets.settings import default_settings
 
         hits: list[privacy.Hit] = []
-        with default_settings():
+        with default_settings() as settings:
+            settings.disable_plugins(*_DS_SKIP_PLUGINS)
             for number, line in enumerate(text.splitlines(), start=1):
                 for secret in scan_line(line):
                     if secret.type not in _DS_SKIP:
