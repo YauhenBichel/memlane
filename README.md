@@ -14,7 +14,7 @@ session start, from any folder, with no secrets and nothing leaving your machine
 - Search and write tools over MCP come from [Basic Memory](https://github.com/basicmachines-co/basic-memory),
   an optional add-on that memlane runs as a separate program, locked to your cloud-safe notes.
 
-Status: 1.0.0. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
+Status: 1.0.1. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
 
 ## Quick start (about 15 minutes)
 
