@@ -11,10 +11,13 @@ three whole tiers of facts and the fingerprints of the local ones:
 - `fingerprints`: SHA-256 (first 8 bytes) of every 8-word window of every `local` fact. llm-harness
   holds any cloud-bound request that contains one on the local model (rule MEM-LOCAL).
 
-`global.json` holds the global facts; `<slug>.json` the global facts first, then the project's, in
-briefing order. Tiers are written whole, never cut: llm-harness cuts each tier to its own budget
-(HARNESS_MEMORY_TIER_CHARS, 2,000 characters by default) by whole facts from the front, so the
-order is the rank. The directory is 0700, each file 0600, written by temp file and rename.
+`global.json` holds the global facts; `<slug>.json` the project's and the global ones. Tiers are
+written whole, never cut: llm-harness cuts each tier to its own budget (HARNESS_MEMORY_TIER_CHARS,
+2,000 characters by default) by whole facts from the front, stopping at the first that does not fit,
+so the order is the rank (`rank_key`). In the two cloud tiers each fact is one compact line of at
+most `[recall] line_chars` (200) characters, `compact_text`, so at least ten fit; the full fact stays
+in the store. The local tier keeps each fact's full text, which is what its fingerprints are
+computed over. The directory is 0700, each file 0600, written by temp file and rename.
 
 The contract is `docs/recall-snapshot.md` and `contracts/recall-snapshot.v1.schema.json`; the
 fingerprint vectors in `contracts/fingerprint-vectors.json` are normative.
@@ -37,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, frontmatter, paths, scopes
-from .config import Config
+from .config import RECALL_LINE_CHARS, RECALL_LINE_MAX, Config
 from .scan import Scanner
 from .store import Note, notes_in
 
@@ -106,10 +109,12 @@ def schema_text() -> str:
 @dataclass(frozen=True)
 class Fact:
     id: str  # the note's path in the store; stable across snapshots and tiers
-    text: str
+    text: str  # the whole fact, `<title>: <body>`; the local tier and the scan use it
     local: bool
     reviewed: bool
     note: Note
+    project: bool = False  # from projects/<slug>/, not global/
+    line: str = ""  # the compact line the cloud tiers carry (`compact_text`)
 
 
 @dataclass
@@ -138,6 +143,94 @@ def fact_text(note: Note) -> str:
     return f"{note.title}: {' '.join(note.text.split())}"
 
 
+# --- the compact line (cloud tiers) ------------------------------------------------------------
+
+ELLIPSIS = "\u2026"
+REF_STEM_CHARS = 60  # a longer note name is cut; its first 60 characters still find the file
+_MARKUP = re.compile(r"^(?:[#>*+\-]+|\d+[.)])\s*")
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+
+
+def _fold(text: str) -> str:
+    return " ".join(text.split())
+
+
+def summary(note: Note) -> str:
+    """The fact in one sentence: its `description:` when it has one (Claude Code's memory files and
+    migrated notes do), else the first sentence of the first line of its body that is not the title."""
+    description = frontmatter.get(note.meta, "description")
+    if isinstance(description, str) and description.strip():
+        return _fold(description)
+    title = _fold(note.title).lower()
+    for raw in note.text.splitlines():
+        # A line can be a whole 3 KB fact; no compact line is longer than RECALL_LINE_MAX.
+        line = _fold(_MARKUP.sub("", raw.strip()[: 2 * RECALL_LINE_MAX]))
+        if not line or line.lower() == title:
+            continue
+        end = _SENTENCE_END.search(line, 1)
+        return line[: end.end()] if end else line
+    return ""
+
+
+def _clip(text: str, room: int) -> str:
+    """`text` cut to `room` characters (as llm-harness counts them), at a word if one is near,
+    with an ellipsis when anything was cut."""
+    if harness_len(text) <= room:
+        return text
+    if text.isascii():
+        head = text[: room - 1]
+    else:
+        out: list[str] = []
+        used = 0
+        for ch in text:
+            size = 2 if ord(ch) > 0xFFFF else 1
+            if used + size > room - 1:
+                break
+            out.append(ch)
+            used += size
+        head = "".join(out)
+    space = head.rfind(" ")
+    if space >= len(head) * 2 // 3:  # do not throw away more than a third to end on a word
+        head = head[:space]
+    return head.rstrip(" ,;:-") + ELLIPSIS
+
+
+def compact_text(note: Note, limit: int = RECALL_LINE_CHARS) -> str:
+    """One line of at most `limit` characters: `<title>: <summary> (note: <file name>)`.
+
+    The summary is left out when it only repeats the title, and the title when the summary starts
+    with it. The note's file name lets a reader (or the model, through Basic Memory) find the full
+    fact. Deterministic: the same note always gives the same line."""
+    stem = note.path.stem
+    ref = f" (note: {_clip(stem, REF_STEM_CHARS)})"
+    title, gist = _fold(note.title), summary(note)
+    if not gist or gist.lower() == title.lower():
+        head = title
+    elif gist.lower().startswith(title.lower()):
+        head = gist
+    else:
+        head = f"{title}: {gist}"
+    return _clip(head, limit - harness_len(ref)) + ref
+
+
+# --- the rank inside a tier --------------------------------------------------------------------
+
+DAY = 86_400
+
+
+def rank_key(fact: Fact, text: str) -> tuple[bool, bool, int, int, str]:
+    """The order inside every tier, the same for all three:
+
+    1. `pin: true` first (the note schema's one priority field);
+    2. the snapshot's project facts before global ones (a project snapshot holds both);
+    3. updated on a later day first (file modification time, UTC days, so that a batch written
+       together, such as a migration, ties and falls through to the next rule);
+    4. the shorter line in this tier first, so more facts fit;
+    5. the id, so that the order never depends on the file system.
+    """
+    return (not fact.note.pin, not fact.project, -int(fact.note.mtime // DAY), harness_len(text), fact.id)
+
+
 def _reviewed(note: Note) -> bool:
     value = frontmatter.get(note.meta, "reviewed")
     return value is not None and str(value).strip() != ""
@@ -146,6 +239,7 @@ def _reviewed(note: Note) -> bool:
 def _facts_in(cfg: Config, folder: str, scope: str) -> tuple[list[Fact], int]:
     """Facts of one scope folder in both store projects, and how many cloud facts sit in the wrong scope."""
     out: list[Fact] = []
+    line_chars = cfg.recall.line_chars
     wrong_scope = 0
     for project in (cfg.cloud_project, cfg.local_project):
         for note in notes_in(project / folder):
@@ -164,20 +258,20 @@ def _facts_in(cfg: Config, folder: str, scope: str) -> tuple[list[Fact], int]:
                     local=local,
                     reviewed=_reviewed(note),
                     note=note,
+                    project=folder != GLOBAL,
+                    line="" if local else compact_text(note, line_chars),
                 )
             )
     return out, wrong_scope
 
 
-def _global_order(f: Fact) -> tuple[bool, int, float, str]:
-    return (not f.note.pin, f.note.type_rank, -f.note.mtime, f.id)
-
-
-def _project_order(f: Fact) -> tuple[bool, float, str]:
-    return (not f.note.pin, -f.note.mtime, f.id)
-
-
 # --- one scan per fact, and the clean-verdict cache (row 160) ---------------------------------
+
+
+def scanned_text(fact: Fact) -> str:
+    """What the scan sees for a cloud fact: the whole fact, then the line the cloud tiers carry."""
+    return f"{fact.text}\n{fact.line}" if fact.line else fact.text
+
 
 CACHE_FILE = "recall-scan-cache.v1"  # in the state folder; not *.json, so never taken for a snapshot
 CACHE_SCHEMA = 1
@@ -292,8 +386,10 @@ class Shared:
         return self.folders[folder]
 
     def hit(self, scanner: Scanner, fact: Fact) -> bool:
-        """Scan what the snapshot would carry (title and body), once per text per refresh."""
-        text = fact.text
+        """Scan the whole fact (title and body) together with the compact line the snapshot carries
+        (which can add the `description:` and the file name): one scan, and one cache entry, per
+        fact per refresh."""
+        text = scanned_text(fact)
         if text not in self.verdicts:
             if self.cache is not None and self.cache.clean(text):
                 self.cached += 1
@@ -333,26 +429,27 @@ def build(
     shared = Shared() if shared is None else shared
     if not valid_name(name):
         raise ValueError(f"not a snapshot scope: {name!r}")
-    g_facts, g_wrong = shared.facts_in(cfg, GLOBAL, GLOBAL)
-    ordered = sorted(g_facts, key=_global_order)
-    wrong = g_wrong
+    facts, wrong = shared.facts_in(cfg, GLOBAL, GLOBAL)
+    facts = list(facts)
     if name != GLOBAL:
         p_facts, p_wrong = shared.facts_in(cfg, f"projects/{name}", store_scope(name))
-        ordered += sorted(p_facts, key=_project_order)
+        facts += p_facts
         wrong += p_wrong
     held_back = 0
     cloud: list[Fact] = []
     local: list[Fact] = []
-    for f in ordered:
+    for f in facts:
         if f.local:
             local.append(f)
         elif scanner is not None and shared.hit(scanner, f):
             held_back += 1
         else:
             cloud.append(f)
+    cloud.sort(key=lambda f: rank_key(f, f.line))
+    local.sort(key=lambda f: rank_key(f, f.text))
 
-    def tier(facts: Iterable[Fact]) -> list[dict[str, str]]:
-        return [{"id": f.id, "text": f.text} for f in facts]
+    def tier(facts: Iterable[Fact], compact: bool) -> list[dict[str, str]]:
+        return [{"id": f.id, "text": f.line if compact else f.text} for f in facts]
 
     data: dict[str, Any] = {
         "schema": SCHEMA,
@@ -360,9 +457,9 @@ def build(
         "generated_at": _iso(time.time() if now is None else now),
         "generator": f"memlane {__version__}",
         "tiers": {
-            "cloud_reviewed": tier(f for f in cloud if f.reviewed),
-            "cloud": tier(cloud),
-            "local": tier(local),
+            "cloud_reviewed": tier((f for f in cloud if f.reviewed), compact=True),
+            "cloud": tier(cloud, compact=True),
+            "local": tier(local, compact=False),
         },
         "fingerprints": {
             "algorithm": ALGORITHM,

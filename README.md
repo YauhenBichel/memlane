@@ -14,7 +14,7 @@ session start, from any folder, with no secrets and nothing leaving your machine
 - Search and write tools over MCP come from [Basic Memory](https://github.com/basicmachines-co/basic-memory),
   an optional add-on that memlane runs as a separate program, locked to your cloud-safe notes.
 
-Status: 1.1.0. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
+Status: 1.2.0. Claude Code, Cursor, Codex and Claude Desktop; macOS and Linux, Python 3.10 to 3.13.
 
 ## Quick start (about 15 minutes)
 
@@ -84,7 +84,8 @@ One fact per file. Frontmatter:
 | `sensitivity` | `cloud` | Required to be briefed. Missing or anything else counts as local |
 | `scope` | `global`, `project:<slug>` | Optional; the folder already says it |
 | `type` | `rule`, `preference`, `fact`, `reference`, `session` | Orders the briefing; rules first |
-| `pin` | `true` | Pinned facts are briefed first |
+| `pin` | `true` | Pinned facts are briefed first and ranked first for llm-harness |
+| `description` | text | Optional one-line summary; the fact's line for llm-harness's cloud tiers |
 
 Facts are briefed whole or not at all. Those that do not fit are listed by title in an index
 ("(N more)") so the model knows they exist. Notes memlane writes itself (the observer's history notes)
@@ -141,6 +142,7 @@ max_markers = 50        # and so are the oldest beyond this many
 [recall]
 snapshots = true        # the snapshots llm-harness reads; false writes none
 # dir = ""              # set it if llm-harness has HARNESS_MEMORY_DIR
+# line_chars = 200      # each cloud fact's line, 80 to 2000; see "Recall for llm-harness"
 
 [metrics]
 enabled = true          # <state>/metrics.jsonl, counts only; see "Monitoring"
@@ -334,6 +336,24 @@ llm-harness adds only to requests locked to the local model. It also holds finge
 A local fact under 8 words cannot be caught that way, and `doctor` counts them. Files are mode 0600;
 nothing is sent anywhere. The format is in [docs/recall-snapshot.md](docs/recall-snapshot.md).
 
+### Ranked and trimmed (1.2.0)
+
+llm-harness adds at most `HARNESS_MEMORY_TIER_CHARS` (2,000 characters by default) of each tier, by
+whole facts from the front. A whole fact can be 3 KB, so before 1.2.0 a tier often fitted one fact or
+none. Now:
+
+- each cloud fact is one line, `<title>: <summary> (note: <file name>)`, at most `[recall]
+  line_chars` (200) characters. The summary is the note's `description:`, else its first sentence;
+  the file name finds the full fact, which stays in the store and in the briefing. At 200 characters
+  at least ten facts fit in each tier.
+- every tier is ranked: pinned first, then the project's facts before the global ones, then those
+  updated on a later day, then the shorter, then by path. Set `pin: true` on the facts that must
+  reach the model.
+- the local tier keeps whole facts, because its fingerprints are computed over them.
+
+The scan still reads the whole fact, so a secret anywhere in it holds the fact back from both cloud
+tiers. The snapshot format is unchanged (`schema` 1).
+
 ## Monitoring
 
 ```bash
@@ -353,7 +373,7 @@ and `--verify`, and `doctor`. `scan`, `stats`, `init`, `paths`, `mcp` and `recal
 | `ts`, `cmd`, `ms`, `exit`, `status`, `hook` | when (UTC, to the second), which command, how long, its exit status, a one-word status like `ok`, `offline` or `skipped`, and whether it ran as a hook |
 | `n` | counts: facts and characters briefed, notes quarantined; observer sessions `ok`, `skipped`, `failed`, `proposed` and `pending`; review `candidates`, `proposals`, `dropped`, `accepted`, `rejected`, `commits`; migrate's counts; doctor's `problems` and `warnings`; and the sizes `inbox`, `review_queue`, `review_open`, `observe_pending`, `observe_skipped`, `quarantined` |
 | `refresh` | a recall refresh: `ms`, snapshots `written`, `unchanged`, `removed`, `errors`, facts `held_back` and `flagged` by the scan, scan-cache misses (`scanned`) and hits (`cached`) |
-| `scopes` | per scope slug (`global`, `shop`): `ms`, `notes`, `held_back`, `error`, and for each tier (`cloud_reviewed`, `cloud`, `local`) its `_facts`, `_chars` and `_cut`; `brief_facts`; doctor's `store_notes` |
+| `scopes` | per scope slug (`global`, `shop`): `ms`, `notes`, `held_back`, `error`, and for each tier (`cloud_reviewed`, `cloud`, `local`) its `_facts`, `_chars` and `_cut` (of the lines as written); `brief_facts`; doctor's `store_notes` |
 
 Nothing else is written: no fact text, title, note path, folder path, session id or model name.
 Every key must be a short lower-case name and every value a number, or it is dropped; a scope must
@@ -370,7 +390,8 @@ command, and `doctor` warns when the file is missing or cannot be written. Turn 
 Recording costs under 3 ms per command on a 500-note store (`tools/bench_metrics.py`).
 
 `memlane stats` prints p50 and p95 per command against the window before it, recall refresh times
-per scope and the scan-cache hit rate, the latest tier counts, the observer's runs and queue, and a
+per scope and the scan-cache hit rate, the latest tier counts (with `fit`, the facts that reach the
+model), the observer's runs and queue, and a
 "what to fix" list from fixed rules:
 
 - `brief` p95 over 200 ms, or recall refresh p95 over 1000 ms;
