@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import __version__, bm, model, observe, paths, privacy, recall, review, state, store
+from . import __version__, bm, metrics, model, observe, paths, privacy, recall, review, state, store
 from .config import Config
 from .scan import detect_secrets_available
 
@@ -71,12 +71,13 @@ def _scope_of_path(project: Path, path: Path) -> str:
     return "?"
 
 
-def check_project(project: Path, expected: str, r: Report) -> None:
+def check_project(project: Path, expected: str, r: Report) -> Counter[tuple[str, str]]:
+    """The checks, and the notes per (folder scope, sensitivity)."""
     name = project.name
+    counts: Counter[tuple[str, str]] = Counter()
     if not project.is_dir():
         r.warn(f"{name}: missing; run `memlane init`")
-        return
-    counts: Counter[tuple[str, str]] = Counter()
+        return counts
     wrong_sensitivity = 0
     wrong_folder = 0
     for note in store.notes_in(project):
@@ -98,6 +99,7 @@ def check_project(project: Path, expected: str, r: Report) -> None:
         r.warn(
             f"{name}: {wrong_folder} note(s) have a `scope` that disagrees with their folder; never briefed"
         )
+    return counts
 
 
 def check_state(cfg: Config, r: Report) -> None:
@@ -306,17 +308,44 @@ def check_recall(cfg: Config, r: Report) -> None:
         )
 
 
+def check_metrics(cfg: Config, r: Report) -> None:
+    r.out("metrics")
+    if not cfg.metrics.enabled:
+        r.info("off ([metrics] enabled = false or MEMLANE_METRICS=0); `memlane stats` has nothing new")
+        return
+    trouble = metrics.problem(cfg)
+    if trouble:
+        r.warn(f"{trouble}: no metrics are recorded")
+    elif not cfg.metrics_file.exists() and not metrics.rotated(cfg.metrics_file).exists():
+        r.warn(f"{cfg.metrics_file} is missing; the next recorded command writes it")
+    else:
+        r.ok(f"{cfg.metrics_file} (counts only; `memlane stats`)")
+
+
+def _store_notes(counts: Counter[tuple[str, str]]) -> dict[str, int]:
+    """Notes per scope slug, both projects together; notes outside a scope folder are left out."""
+    out: Counter[str] = Counter()
+    for (scope, _sensitivity), n in counts.items():
+        if scope != "?":
+            out[recall.file_scope(scope)] += n
+    return dict(out)
+
+
 def run(cfg: Config, call_bm: bool = False, out: Out = print, runner: bm.Runner = bm.run) -> int:
     r = Report(out)
     r.out(f"memlane {__version__}")
     check_paths(cfg, r)
     r.out("store")
-    check_project(cfg.cloud_project, "cloud", r)
-    check_project(cfg.local_project, "local", r)
+    counts = check_project(cfg.cloud_project, "cloud", r)
+    counts += check_project(cfg.local_project, "local", r)
     check_state(cfg, r)
     check_scan(cfg, r)
     check_observe(cfg, r)
     check_recall(cfg, r)
     check_bm(cfg, r, call_bm, runner)
+    check_metrics(cfg, r)
     r.out(f"{r.problems} problem(s), {r.warnings} warning(s)")
+    for slug, n in _store_notes(counts).items():
+        metrics.scope_counts(slug, {"store_notes": n})
+    metrics.count(problems=r.problems, warnings=r.warnings)
     return 1 if r.problems else 0
