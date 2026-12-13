@@ -540,6 +540,12 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bench(args: argparse.Namespace) -> int:
+    from . import bench
+
+    return bench.main(args.facts, args.repeat, args.format)
+
+
 def cmd_paths(args: argparse.Namespace) -> int:
     cfg = config.load()
     print(json.dumps({"config": str(cfg.config_dir), "state": str(cfg.state_dir), "store": str(cfg.store)}))
@@ -698,6 +704,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--format", choices=["text", "json"], default="text")
     p.add_argument("--no-hops", action="store_true", help="do not ask llm-hops on this machine")
     p.set_defaults(func=cmd_stats)
+
+    p = sub.add_parser(
+        "bench", help="time refresh and brief on a throwaway synthetic store (never reads yours)"
+    )
+    p.add_argument("--facts", type=int, default=167, help="how many made-up facts (default 167)")
+    p.add_argument("--repeat", type=int, default=3, help="runs per step, each on a fresh store (default 3)")
+    p.add_argument("--format", choices=["text", "json"], default="text")
+    p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("paths", help="print the config, state and store paths as JSON")
     p.set_defaults(func=cmd_paths)
