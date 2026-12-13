@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The P7 acceptance check, run by hand in a new, empty user account (Linux or macOS).
 
-    python3 clean_account_check.py --seed [--started 14:05] [--expect-version 1.0.1]
+    python3 clean_account_check.py --seed [--started 14:05] [--expect-version 1.1.0]
     python3 clean_account_check.py --cleanup
 
 It needs nothing but Python 3.10+ and the `memlane` you installed by following the README
@@ -438,7 +438,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", action="store_true", help="write the two made-up notes first")
     parser.add_argument("--cleanup", action="store_true", help="remove the made-up notes and stop")
     parser.add_argument("--started", help="when you began the README: HH:MM today, or ISO date-time")
-    parser.add_argument("--expect-version", default="1.0.1")
+    parser.add_argument("--expect-version", default="1.1.0")
     args = parser.parse_args(argv)
     try:
         return check(args)
