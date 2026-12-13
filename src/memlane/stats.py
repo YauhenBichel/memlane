@@ -173,16 +173,15 @@ def _tiers(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     return dict(sorted(latest.items()))
 
 
-def _notes(rows: list[dict[str, Any]]) -> dict[str, int]:
-    last = _last(
-        rows, lambda r: any(isinstance(v, dict) and "notes" in v for v in _counts(r, "scopes").values())
-    )
+def _notes(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
+    """Per scope, the newest run's `key` count: `notes` (recall refresh) or `store_notes` (doctor)."""
+    last = _last(rows, lambda r: any(isinstance(v, dict) and key in v for v in _counts(r, "scopes").values()))
     if last is None:
         return {}
     return {
-        name: int(_num(values.get("notes")))
+        name: int(_num(values.get(key)))
         for name, values in sorted(_counts(last, "scopes").items())
-        if isinstance(values, dict) and "notes" in values
+        if isinstance(values, dict) and key in values
     }
 
 
@@ -249,7 +248,8 @@ def compute(
         "refresh": _refresh(rows),
         "tiers": _tiers(rows),
         "tier_chars": cfg.metrics.tier_chars,
-        "notes": _notes(rows),
+        "notes": _notes(rows, "notes"),
+        "store_notes": _notes(rows, "store_notes"),
         "observer": _observer(rows),
         "gauges": _gauges(rows),
     }
@@ -408,7 +408,14 @@ def render(report: Mapping[str, Any]) -> str:
             ]
             lines.append(f"  {name:<24} " + ", ".join(parts))
     if report["notes"]:
-        lines += ["", "notes per scope: " + ", ".join(f"{k} {v}" for k, v in report["notes"].items())]
+        lines += [
+            "",
+            "facts per scope (refresh): " + ", ".join(f"{k} {v}" for k, v in report["notes"].items()),
+        ]
+    if report["store_notes"]:
+        lines.append(
+            "notes per scope (doctor): " + ", ".join(f"{k} {v}" for k, v in report["store_notes"].items())
+        )
     obs = report["observer"]
     if obs["runs"]:
         lines += [
@@ -417,7 +424,7 @@ def render(report: Mapping[str, Any]) -> str:
             f"{obs['skipped']} skipped, {obs['failed']} failed, "
             f"{obs['proposed']} proposed; pending now {obs['pending_latest']}",
         ]
-    g = report["gauges"]
+    g = {k: "-" if v is None else v for k, v in report["gauges"].items()}
     lines += [
         "",
         f"review queue {g['review_queue_first']} -> {g['review_queue_latest']}; inbox {g['inbox_latest']}; "
@@ -436,7 +443,7 @@ def render(report: Mapping[str, Any]) -> str:
 
 
 def _window(seconds: int) -> str:
-    for unit in ("w", "d", "h", "m"):
+    for unit in ("d", "h", "m"):
         if seconds % UNITS[unit] == 0:
             return f"{seconds // UNITS[unit]}{unit}"
     return f"{seconds}s"

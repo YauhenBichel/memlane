@@ -180,13 +180,14 @@ def scope_counts(name: str, values: Mapping[str, Any]) -> None:
 
 
 def note_refresh(result: recall.Refresh) -> None:
-    """A recall refresh's counts; several refreshes in one command add up (the last scope wins)."""
+    """A recall refresh's counts; several refreshes in one command add up, and a scope refreshed twice
+    keeps the newest counts (merged into what the command recorded for it, like `brief_facts`)."""
     if _current is None or result.status != "ok":
         return
     for key in REFRESH_KEYS:
         _current.refresh[key] = _current.refresh.get(key, 0) + getattr(result, key)
     for name, values in result.per_scope.items():
-        _current.scopes[name] = dict(values)
+        _current.scopes.setdefault(name, {}).update(values)
 
 
 def discard() -> None:

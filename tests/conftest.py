@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from memlane import config, store
+from memlane import config, stats, store
 from memlane.config import Config
 
 
@@ -17,6 +17,11 @@ def _no_real_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test without the fake user writes no metrics line (it would land in the real state folder);
     the `env` fixture turns them back on, under tmp_path."""
     monkeypatch.setenv("MEMLANE_METRICS", "0")
+    monkeypatch.setattr(stats, "fetch_hops", _no_hops)  # no test asks the real llm-hops
+
+
+def _no_hops(cfg: Config, since: float) -> dict[str, object]:
+    return {"status": "unavailable", "reason": "tests"}
 
 
 @pytest.fixture
