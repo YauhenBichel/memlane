@@ -6,7 +6,7 @@ tool. The same paths are used on macOS, so there is one documented place:
 
 - config: `$XDG_CONFIG_HOME/memlane/` (default `~/.config/memlane/`): config.toml, scopes.toml
 - state:  `$XDG_STATE_HOME/memlane/` (default `~/.local/state/memlane/`), mode 0700, never
-  recalled: state.json, quarantine/, migrate/
+  recalled: state.json, quarantine/, migrate/, recall/, recall-scan-cache.v1
 - store:  `$MEMLANE_HOME`, else `store = ...` in config.toml, else `~/memlane`
 """
 

@@ -177,11 +177,142 @@ def _project_order(f: Fact) -> tuple[bool, float, str]:
     return (not f.note.pin, -f.note.mtime, f.id)
 
 
-def _hit(scanner: Scanner, fact: Fact, seen: dict[Path, bool]) -> bool:
-    """Scan what the snapshot would carry (title and body), once per note."""
-    if fact.note.path not in seen:
-        seen[fact.note.path] = bool(scanner.scan_text(fact.text))
-    return seen[fact.note.path]
+# --- one scan per fact, and the clean-verdict cache (row 160) ---------------------------------
+
+CACHE_FILE = "recall-scan-cache.v1"  # in the state folder; not *.json, so never taken for a snapshot
+CACHE_SCHEMA = 1
+CACHE_MAX = 50_000  # hashes; a partial refresh keeps old ones up to this, a full refresh prunes
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+class ScanCache:
+    """The fact texts a scanner has already found clean, as keyed hashes: no text, title or path.
+
+    Only clean verdicts are kept, so a fact with a scan hit is scanned again on every refresh and
+    no entry can let a flagged fact through. Each hash is SHA-256 over the scanner's identity and
+    the exact text the snapshot would carry, so an edited fact, other rules or another version of
+    detect-secrets match nothing and are scanned. The file is 0600 in the 0700 state folder; a file
+    that is not a private regular file of this user, or not of this scanner, is ignored."""
+
+    def __init__(self, path: Path, identity: str, known: Iterable[str] = ()) -> None:
+        self.path = path
+        self.identity = identity
+        self._known = set(known)
+        self._used: set[str] = set()
+        self._added = False
+
+    def _key(self, text: str) -> str:
+        return hashlib.sha256(f"{self.identity}\0{text}".encode()).hexdigest()
+
+    def __len__(self) -> int:
+        return len(self._known)
+
+    def clean(self, text: str) -> bool:
+        """This exact text was found clean by this scanner before."""
+        key = self._key(text)
+        if key in self._known:
+            self._used.add(key)
+            return True
+        return False
+
+    def remember_clean(self, text: str) -> None:
+        key = self._key(text)
+        self._used.add(key)
+        if key not in self._known:
+            self._known.add(key)
+            self._added = True
+
+    @classmethod
+    def load(cls, state_dir: Path, scanner: Scanner, uid: int | None = None) -> ScanCache:
+        path = state_dir / CACHE_FILE
+        empty = cls(path, scanner.identity)
+        try:
+            st = path.lstat()
+            if (
+                not stat.S_ISREG(st.st_mode)
+                or st.st_uid != (os.getuid() if uid is None else uid)
+                or stat.S_IMODE(st.st_mode) & 0o077
+                or st.st_size > CACHE_MAX * 80
+            ):
+                return empty
+            data = json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            return empty
+        if (
+            not isinstance(data, dict)
+            or data.get("schema") != CACHE_SCHEMA
+            or data.get("scanner") != empty.identity
+            or not isinstance(data.get("clean"), list)
+            or not all(isinstance(h, str) and _SHA256.match(h) for h in data["clean"])
+        ):
+            return empty
+        return cls(path, empty.identity, data["clean"])
+
+    def save(self, prune: bool) -> bool:
+        """Write the hashes seen clean (all of them, or on `prune` only those this refresh used).
+        Returns False when nothing needed writing or the file could not be written; the cache only
+        saves time, so a refresh never fails on it."""
+        keep = self._used if prune or len(self._known) > CACHE_MAX else self._known
+        if not self._added and keep == self._known:
+            return False
+        blob = json.dumps({"schema": CACHE_SCHEMA, "scanner": self.identity, "clean": sorted(keep)})
+        try:
+            paths.make_private_dir(self.path.parent)
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".memlane-", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(blob + "\n")
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, self.path)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+        except OSError:
+            return False
+        self._known = set(keep)
+        self._added = False
+        return True
+
+
+@dataclass
+class Shared:
+    """What one refresh works out once and reuses for every scope: the parsed folders (global is
+    in every snapshot), the scan verdicts by text, and the fingerprints of each local fact."""
+
+    cache: ScanCache | None = None
+    folders: dict[str, tuple[list[Fact], int]] = field(default_factory=dict)
+    verdicts: dict[str, bool] = field(default_factory=dict)  # True: the scan found something
+    shingles: dict[str, list[str]] = field(default_factory=dict)
+    scanned: int = 0
+    cached: int = 0
+
+    def facts_in(self, cfg: Config, folder: str, scope: str) -> tuple[list[Fact], int]:
+        if folder not in self.folders:
+            self.folders[folder] = _facts_in(cfg, folder, scope)
+        return self.folders[folder]
+
+    def hit(self, scanner: Scanner, fact: Fact) -> bool:
+        """Scan what the snapshot would carry (title and body), once per text per refresh."""
+        text = fact.text
+        if text not in self.verdicts:
+            if self.cache is not None and self.cache.clean(text):
+                self.cached += 1
+                self.verdicts[text] = False
+            else:
+                self.scanned += 1
+                found = bool(scanner.scan_text(text))
+                if not found and self.cache is not None:
+                    self.cache.remember_clean(text)
+                self.verdicts[text] = found
+        return self.verdicts[text]
+
+    def fingerprints(self, texts: Iterable[str]) -> list[str]:
+        out: set[str] = set()
+        for text in texts:
+            if text not in self.shingles:
+                self.shingles[text] = shingle_hashes(text)
+            out.update(self.shingles[text])
+        return sorted(out)
 
 
 def _iso(now: float) -> str:
@@ -193,19 +324,20 @@ def build(
     name: str,
     scanner: Scanner | None = None,
     now: float | None = None,
-    seen: dict[Path, bool] | None = None,
+    shared: Shared | None = None,
 ) -> Built:
     """The snapshot of one scope (`global` or a project slug). Cloud facts with a scan hit are left out.
 
-    `seen` remembers scan results across scopes, so a refresh scans each global fact once."""
-    seen = {} if seen is None else seen
+    `shared` carries what a refresh has already read and scanned, so each global fact is parsed,
+    scanned and fingerprinted once per refresh, not once per scope."""
+    shared = Shared() if shared is None else shared
     if not valid_name(name):
         raise ValueError(f"not a snapshot scope: {name!r}")
-    g_facts, g_wrong = _facts_in(cfg, GLOBAL, GLOBAL)
+    g_facts, g_wrong = shared.facts_in(cfg, GLOBAL, GLOBAL)
     ordered = sorted(g_facts, key=_global_order)
     wrong = g_wrong
     if name != GLOBAL:
-        p_facts, p_wrong = _facts_in(cfg, f"projects/{name}", store_scope(name))
+        p_facts, p_wrong = shared.facts_in(cfg, f"projects/{name}", store_scope(name))
         ordered += sorted(p_facts, key=_project_order)
         wrong += p_wrong
     held_back = 0
@@ -214,7 +346,7 @@ def build(
     for f in ordered:
         if f.local:
             local.append(f)
-        elif scanner is not None and _hit(scanner, f, seen):
+        elif scanner is not None and shared.hit(scanner, f):
             held_back += 1
         else:
             cloud.append(f)
@@ -235,7 +367,7 @@ def build(
         "fingerprints": {
             "algorithm": ALGORITHM,
             "words": WORDS,
-            "hashes": fingerprints(f.text for f in local),
+            "hashes": shared.fingerprints(f.text for f in local),
         },
     }
     return Built(
@@ -318,6 +450,8 @@ class Refresh:
     removed: int = 0
     errors: int = 0
     held_back: int = 0
+    scanned: int = 0  # fact texts scanned this refresh
+    cached: int = 0  # fact texts the cache knew clean, not scanned again
 
 
 def _ours(path: Path) -> bool:
@@ -342,7 +476,10 @@ def refresh(
     now: float | None = None,
 ) -> Refresh:
     """Rewrite snapshots: the named scopes, or every scope in the store (then also remove our own
-    snapshots of scopes that are gone). Output names files and counts, never a fact's text."""
+    snapshots of scopes that are gone). Output names files and counts, never a fact's text.
+
+    With a scanner, clean verdicts are kept in the state folder (`ScanCache`), so a refresh scans
+    only the fact texts it has not seen clean before; without one nothing is held back."""
     if not cfg.recall.snapshots:
         return Refresh(status="off", lines=["recall snapshots are off ([recall] snapshots = false)"])
     if not cfg.cloud_project.is_dir() and not cfg.local_project.is_dir():
@@ -351,9 +488,9 @@ def refresh(
     every = names is None
     wanted = store_names(cfg) if names is None else sorted(set(names))
     result = Refresh()
-    seen: dict[Path, bool] = {}
+    shared = Shared(cache=ScanCache.load(cfg.state_dir, scanner) if scanner is not None else None)
     for name in wanted:
-        built = build(cfg, name, scanner, now, seen)
+        built = build(cfg, name, scanner, now, shared)
         outcome = write(folder, built.data)
         result.held_back += built.held_back
         if outcome == "written":
@@ -372,6 +509,10 @@ def refresh(
                 path.unlink()
                 result.removed += 1
                 result.lines.append(f"{path.name}: removed (its scope is gone from the store)")
+    if shared.cache is not None:
+        shared.cache.save(prune=every)
+        result.scanned, result.cached = shared.scanned, shared.cached
+        result.lines.append(f"scan: {shared.scanned} fact(s) scanned, {shared.cached} known clean")
     return result
 
 
