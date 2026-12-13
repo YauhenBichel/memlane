@@ -18,7 +18,7 @@ Demo, benchmarks, and a corrected one-line description. Stacks on 1.2.0.
 - README and package description: "nothing leaves your machine" was wrong for cloud facts, which
   are briefed to the cloud model by design. Now: private notes never leave your machine.
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-13)
 
 Recall tiers ranked and trimmed, so more facts reach llm-harness's per-tier limit
 (`HARNESS_MEMORY_TIER_CHARS`, 2,000 characters). Stacks on 1.1.0.
