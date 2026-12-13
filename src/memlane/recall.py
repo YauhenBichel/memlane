@@ -468,23 +468,25 @@ def _ours(path: Path) -> bool:
 
 def harness_len(text: str) -> int:
     """A text's length as llm-harness counts it (JavaScript `text.length`: UTF-16 code units)."""
-    return len(text.encode("utf-16-le")) // 2
+    if text.isascii():
+        return len(text)
+    return len(text) + sum(1 for ch in text if ord(ch) > 0xFFFF)  # outside the BMP: a surrogate pair
 
 
 def cut_to_budget(texts: Iterable[str], chars: int) -> tuple[int, int]:
     """(kept, cut) as llm-harness's `cutToBudget` does it: whole facts from the front, stopping at
     the first that would pass the budget; that one and every fact after it never reach the model."""
-    kept = used = total = 0
-    stopped = False
-    for text in texts:
-        total += 1
-        size = harness_len(text)
-        if stopped or used + size > chars:
-            stopped = True
-            continue
+    return _cut([harness_len(t) for t in texts], chars)
+
+
+def _cut(sizes: list[int], chars: int) -> tuple[int, int]:
+    kept = used = 0
+    for size in sizes:
+        if used + size > chars:
+            break
         used += size
         kept += 1
-    return kept, total - kept
+    return kept, len(sizes) - kept
 
 
 def tier_counts(data: Mapping[str, Any], tier_chars: int = TIER_CHARS) -> dict[str, int]:
@@ -492,11 +494,10 @@ def tier_counts(data: Mapping[str, Any], tier_chars: int = TIER_CHARS) -> dict[s
     out: dict[str, int] = {}
     tiers = data.get("tiers") or {}
     for tier in TIERS:
-        texts = [str(f.get("text", "")) for f in tiers.get(tier) or []]
-        _, cut = cut_to_budget(texts, tier_chars)
-        out[f"{tier}_facts"] = len(texts)
-        out[f"{tier}_chars"] = sum(harness_len(t) for t in texts)
-        out[f"{tier}_cut"] = cut
+        sizes = [harness_len(str(f.get("text", ""))) for f in tiers.get(tier) or []]
+        out[f"{tier}_facts"] = len(sizes)
+        out[f"{tier}_chars"] = sum(sizes)
+        out[f"{tier}_cut"] = _cut(sizes, tier_chars)[1]
     return out
 
 
