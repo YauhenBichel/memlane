@@ -6,6 +6,7 @@ import io
 import json
 import os
 import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -303,3 +304,21 @@ def test_tier_counts() -> None:
     counts = recall.tier_counts(data, 2000)
     assert counts["cloud_facts"] == 2 and counts["cloud_cut"] == 1
     assert counts["local_facts"] == 0 and counts["local_cut"] == 0
+
+
+def test_overhead_is_small(cfg: Config, write_note) -> None:  # type: ignore[no-untyped-def]
+    """Lenient on purpose (CI machines are slow); tools/bench_metrics.py measures the 5 ms budget."""
+    for i in range(200):
+        write_note(
+            cfg.cloud_project / "global", f"n{i}", f"Made-up fact number {i}. " * 8, sensitivity="cloud"
+        )
+    recall.refresh(cfg)
+    datas = [json.loads(p.read_text(encoding="utf-8")) for p in cfg.recall_dir.glob("*.json")]
+    run = metrics.start("recall.refresh")
+    start = time.perf_counter()
+    for data in datas:
+        recall.tier_counts(data, cfg.metrics.tier_chars)
+    run.counts.update(metrics.gauges(cfg))
+    assert metrics.finish(0, cfg)
+    assert (time.perf_counter() - start) * 1000 < 50
+    metrics.discard()
