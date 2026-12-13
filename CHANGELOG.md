@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.1 (unreleased)
+
+Demo, benchmarks, and a corrected one-line description. Stacks on 1.2.0.
+
+- `memlane bench [--facts 167] [--repeat 3] [--format text|json]`: times `--version` (startup), a
+  cold and a warm `recall --refresh`, one project's refresh, and a first and a warm `brief`, each as
+  a subprocess on a fresh synthetic store of long one-line facts (about 1,500 characters on
+  average, some near 3 KB) in a temporary folder. HOME, the XDG folders and MEMLANE_HOME point into
+  that folder and `MEMLANE_*`, `HARNESS_*`, `LLM_HOPS_*`, `CLAUDE_*` and `BASIC_MEMORY_*` are not
+  passed on, so your own store, config and state are never read; a test checks a stand-in home is
+  left unchanged. JSON schema `memlane-bench/1`. Method, results and limits: docs/benchmarks.md.
+- docs/demo/demo.tape: a VHS recording of `init`, `brief`, a fact with an obviously fake key held
+  back by the scanner, `doctor` and `stats`, in a throwaway home with made-up facts
+  (docs/demo/demo_facts.py, which refuses to write outside the temporary folder). Render with
+  `vhs docs/demo/demo.tape`; the README shows docs/demo/demo.gif.
+- README and package description: "nothing leaves your machine" was wrong for cloud facts, which
+  are briefed to the cloud model by design. Now: private notes never leave your machine.
+
 ## 1.2.0 (unreleased)
 
 Recall tiers ranked and trimmed, so more facts reach llm-harness's per-tier limit

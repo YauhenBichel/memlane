@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "memlane"
 dynamic = ["version"]
-description = "One local fact store for your LLM sessions: a bounded briefing at every session start, no secrets, nothing leaves your machine"
+description = "One local, git-backed fact store for your LLM coding sessions: a bounded briefing at every session start, secret-scanned, private notes never leave your machine"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE", "src/memlane/rules/LICENSE.llm-harness"]
