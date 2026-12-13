@@ -253,7 +253,11 @@ def result_text(result: dict[str, Any]) -> str:
 
 
 def mcp_search(argv: list[str], env: Mapping[str, str], tokens: dict[str, str], report: Report) -> None:
-    client = McpClient(argv, env)
+    try:
+        client = McpClient(argv, env)
+    except OSError as exc:
+        report.add("FAIL", "MCP server", f"cannot start {argv[0]}: {type(exc).__name__}")
+        return
     try:
         init = client.request(
             "initialize",
