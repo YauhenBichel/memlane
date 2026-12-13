@@ -452,6 +452,10 @@ class Refresh:
     held_back: int = 0
     scanned: int = 0  # fact texts scanned this refresh
     cached: int = 0  # fact texts the cache knew clean, not scanned again
+    flagged: int = 0  # distinct cloud fact texts the scan held back
+    ms: int = 0  # the whole refresh, in milliseconds
+    # Per scope name, counts only (metrics, row 161): ms, notes and each tier's facts, chars, cut.
+    per_scope: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 def _ours(path: Path) -> bool:
@@ -460,6 +464,40 @@ def _ours(path: Path) -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(data, dict) and str(data.get("generator", "")).startswith("memlane")
+
+
+def harness_len(text: str) -> int:
+    """A text's length as llm-harness counts it (JavaScript `text.length`: UTF-16 code units)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def cut_to_budget(texts: Iterable[str], chars: int) -> tuple[int, int]:
+    """(kept, cut) as llm-harness's `cutToBudget` does it: whole facts from the front, stopping at
+    the first that would pass the budget; that one and every fact after it never reach the model."""
+    kept = used = total = 0
+    stopped = False
+    for text in texts:
+        total += 1
+        size = harness_len(text)
+        if stopped or used + size > chars:
+            stopped = True
+            continue
+        used += size
+        kept += 1
+    return kept, total - kept
+
+
+def tier_counts(data: Mapping[str, Any], tier_chars: int = TIER_CHARS) -> dict[str, int]:
+    """Facts, characters and facts beyond llm-harness's per-tier budget, for each tier. Counts only."""
+    out: dict[str, int] = {}
+    tiers = data.get("tiers") or {}
+    for tier in TIERS:
+        texts = [str(f.get("text", "")) for f in tiers.get(tier) or []]
+        _, cut = cut_to_budget(texts, tier_chars)
+        out[f"{tier}_facts"] = len(texts)
+        out[f"{tier}_chars"] = sum(harness_len(t) for t in texts)
+        out[f"{tier}_cut"] = cut
+    return out
 
 
 def counts(data: Mapping[str, Any]) -> str:
@@ -484,14 +522,24 @@ def refresh(
         return Refresh(status="off", lines=["recall snapshots are off ([recall] snapshots = false)"])
     if not cfg.cloud_project.is_dir() and not cfg.local_project.is_dir():
         return Refresh(status="no-store", lines=[f"no store at {cfg.store}; run `memlane init`"])
+    began = time.perf_counter()
     folder = cfg.recall_dir
     every = names is None
     wanted = store_names(cfg) if names is None else sorted(set(names))
     result = Refresh()
     shared = Shared(cache=ScanCache.load(cfg.state_dir, scanner) if scanner is not None else None)
     for name in wanted:
+        started = time.perf_counter()
         built = build(cfg, name, scanner, now, shared)
         outcome = write(folder, built.data)
+        own = GLOBAL if name == GLOBAL else f"projects/{name}"
+        result.per_scope[name] = {
+            "ms": round((time.perf_counter() - started) * 1000),
+            "notes": len(shared.folders.get(own, ([], 0))[0]),
+            "held_back": built.held_back,
+            "error": 0 if outcome in ("written", "unchanged") else 1,
+            **(tier_counts(built.data, cfg.metrics.tier_chars) if cfg.metrics.enabled else {}),
+        }
         result.held_back += built.held_back
         if outcome == "written":
             result.written += 1
@@ -512,7 +560,9 @@ def refresh(
     if shared.cache is not None:
         shared.cache.save(prune=every)
         result.scanned, result.cached = shared.scanned, shared.cached
+        result.flagged = sum(shared.verdicts.values())
         result.lines.append(f"scan: {shared.scanned} fact(s) scanned, {shared.cached} known clean")
+    result.ms = round((time.perf_counter() - began) * 1000)
     return result
 
 
