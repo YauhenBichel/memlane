@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+Recall tiers ranked and trimmed, so more facts reach llm-harness's per-tier limit
+(`HARNESS_MEMORY_TIER_CHARS`, 2,000 characters). Stacks on 1.1.0.
+
+- The cloud tiers (`cloud_reviewed`, `cloud`) hold one compact line per fact:
+  `<title>: <summary> (note: <file name>)`, at most `[recall] line_chars` characters (new, default
+  200, 80 to 2,000, counted in UTF-16 units as llm-harness counts). The summary is the note's
+  `description:` frontmatter, else the first sentence of its body; long lines end at a word with
+  "…". The full fact stays in the store and the briefing. On a synthetic store of 167 facts of about
+  1,500 characters, the facts that fit per cloud tier went from 1 to 10.
+- Every tier is ranked by one deterministic key: pinned, then the project's facts before the global
+  ones, then later updated day (UTC), then the shorter line, then the path. Project snapshots used to
+  list the global facts first, ordered by type; the briefing keeps that order.
+- The local tier keeps whole facts: its MEM-LOCAL fingerprints are computed over them.
+- The scan reads the whole fact and its line together (one scan and one cache entry per fact), so a
+  secret anywhere in the body or `description:` still holds the fact back.
+- No format change: `schema` stays 1 and llm-harness reads the snapshots unchanged.
+- The tier counts in the metrics log describe the lines as written; `memlane stats` shows `fit`
+  per tier.
+- Cost: refresh times unchanged within noise (`tools/bench_recall.py`: cold 3.14 to 3.17 s, warm 0.18
+  to 0.19 s); building the lines costs about 20 µs per 3 KB note.
+
 ## 1.1.0 (unreleased)
 
 Monitoring (backlog row 161): a local metrics log and `memlane stats`.

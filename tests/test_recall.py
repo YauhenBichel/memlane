@@ -138,26 +138,30 @@ def test_tiers(cfg: Config, write_note) -> None:  # type: ignore[no-untyped-def]
     assert data["generator"] == f"memlane {__version__}"
 
 
-def test_order_follows_the_briefing_and_projects_come_after_globals(cfg: Config, write_note) -> None:  # type: ignore[no-untyped-def]
+def test_order_is_pin_then_project_then_newer_day_then_shorter(cfg: Config, write_note) -> None:  # type: ignore[no-untyped-def]
     g = cfg.cloud_project / "global"
     p = cfg.cloud_project / "projects" / "shop"
     write_note(g, "fact-new", "New fact.", mtime=NOW, sensitivity="cloud")
-    write_note(g, "fact-old", "Old fact.", mtime=NOW - 100, sensitivity="cloud")
-    write_note(g, "rule", "A rule.", mtime=NOW - 200, sensitivity="cloud", type="rule")
-    write_note(g, "pinned", "Pinned.", mtime=NOW - 300, sensitivity="cloud", pin=True)
-    write_note(p, "p-old", "Shop old.", mtime=NOW - 100, sensitivity="cloud")
+    write_note(g, "fact-old", "Old fact.", mtime=NOW - 3 * recall.DAY, sensitivity="cloud")
+    write_note(g, "pinned", "Pinned.", mtime=NOW - 9 * recall.DAY, sensitivity="cloud", pin=True)
+    write_note(p, "p-old", "Shop old.", mtime=NOW - 2 * recall.DAY, sensitivity="cloud")
     write_note(p, "p-new", "Shop new.", mtime=NOW, sensitivity="cloud")
-    write_note(p, "p-pin", "Shop pinned.", mtime=NOW - 500, sensitivity="cloud", pin=True)
+    write_note(p, "p-pin", "Shop pinned.", mtime=NOW - 9 * recall.DAY, sensitivity="cloud", pin=True)
     write_note(cfg.cloud_project / "projects" / "other", "o", "Other.", sensitivity="cloud")
 
     glob = recall.build(cfg, "global").data
     names = [Path(i).stem for i in _tier(glob, "cloud")]
-    assert names[0] == "pinned"
-    assert names.index("rule") < names.index("fact-new") < names.index("fact-old")
-    assert not any(n.startswith("p-") or n == "o" for n in names)  # global.json: global facts only
+    assert names == ["pinned", "fact-new", "fact-old"]  # global.json: global facts only
 
     shop = recall.build(cfg, "shop").data
-    assert [Path(i).stem for i in _tier(shop, "cloud")] == names + ["p-pin", "p-new", "p-old"]
+    assert [Path(i).stem for i in _tier(shop, "cloud")] == [
+        "p-pin",
+        "pinned",
+        "p-new",
+        "p-old",
+        "fact-new",
+        "fact-old",
+    ]
     assert recall.validate(shop, "shop") == []
 
 
@@ -413,7 +417,7 @@ def test_brief_hook_refreshes_global_and_this_project(
     out = _hook(monkeypatch, capsys, _repo(tmp_path))
     assert "A fact." in out["hookSpecificOutput"]["additionalContext"]
     assert sorted(p.name for p in cfg.recall_dir.iterdir()) == ["global.json", "shop.json"]
-    assert _tier(_read(cfg, "shop"), "cloud") == ["memory/global/a.md", "memory/projects/shop/s.md"]
+    assert _tier(_read(cfg, "shop"), "cloud") == ["memory/projects/shop/s.md", "memory/global/a.md"]
     # a folder whose project has no notes folder refreshes only global
     _hook(monkeypatch, capsys, _repo(tmp_path, "newthing"))
     assert not (cfg.recall_dir / "newthing.json").exists()
