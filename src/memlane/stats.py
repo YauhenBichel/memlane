@@ -168,6 +168,9 @@ def _tiers(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
                 k: int(_num(values.get(k))) for k in values if k.split("_")[-1] in ("facts", "chars", "cut")
             }
             entry.pop("brief_facts", None)
+            for tier in TIERS:  # derived, not logged: the facts that reach the model
+                if f"{tier}_facts" in entry:
+                    entry[f"{tier}_fit"] = max(0, entry[f"{tier}_facts"] - entry.get(f"{tier}_cut", 0))
             if entry:
                 latest[name] = entry
     return dict(sorted(latest.items()))
@@ -398,11 +401,13 @@ def render(report: Mapping[str, Any]) -> str:
     if report["tiers"]:
         lines += [
             "",
-            f"tiers (latest refresh; cut = past the {report['tier_chars']}-char llm-harness limit):",
+            f"tiers (latest refresh; facts/chars, fit = reach the model within llm-harness's "
+            f"{report['tier_chars']}-char limit, cut = past it):",
         ]
         for name, v in report["tiers"].items():
             parts = [
                 f"{tier} {v.get(f'{tier}_facts', 0)}/{v.get(f'{tier}_chars', 0)}c "
+                f"fit {v.get(f'{tier}_fit', 0)} "
                 f"cut {v.get(f'{tier}_cut', 0)}"
                 for tier in TIERS
             ]

@@ -42,9 +42,41 @@ in `memory/` or `memory-local/`.
   fingerprints.
 - `generated_at` (UTC, `%Y-%m-%dT%H:%M:%SZ`) and `generator` are for people; llm-harness ignores them.
   memlane removes a snapshot of a scope that is gone only when `generator` starts with `memlane`.
-- Each fact is `{id, text}`. `id` is the note's path in the store; `text` is non-blank,
-  `<title>: <body>` with the body's whitespace folded to single spaces, as in the briefing. Ids never
-  reach a prompt.
+- Each fact is `{id, text}`. `id` is the note's path in the store; ids never reach a prompt. `text`
+  is non-blank and on one line:
+  - in `cloud_reviewed` and `cloud` (since memlane 1.2.0), the fact's compact line (below);
+  - in `local`, the whole fact: `<title>: <body>` with the body's whitespace folded to single spaces,
+    as in the briefing. The fingerprints are computed over this text.
+
+## Compact lines (cloud tiers)
+
+Since 1.2.0 each cloud fact is one line of at most `[recall] line_chars` characters (200 by default,
+80 to 2,000; counted as llm-harness counts, in UTF-16 units):
+
+```text
+<title>: <summary> (note: <file name>)
+```
+
+- `<summary>` is the note's `description:` frontmatter when it has one (Claude Code's memory files
+  and migrated notes do), else the first sentence of the first body line that is not the title
+  (leading `#`, `>`, `-`, `*` or `1.` markup removed). Whitespace is folded to single spaces.
+- When the summary only repeats the title, the line is the title; when it starts with the title, the
+  title is not repeated.
+- A line that would pass the limit is cut at a word (if one is within the last third) and ends with
+  `…`. A file name over 60 characters is cut too.
+- `(note: <file name>)` is the note's file name without `.md`; it finds the full fact in the store
+  (`memlane`, Basic Memory, or `grep`). The full fact is never changed and stays in the store and in
+  the briefing.
+
+200 characters is one title and one sentence of a typical fact, and with llm-harness's default
+2,000-character tier budget it guarantees at least ten facts per tier (a 3 KB fact used to fill the
+budget alone). Lower it to fit more, shorter lines.
+
+The secret scan sees the whole fact and its compact line together, so a secret anywhere in the body
+or in `description:` holds the fact back from both cloud tiers, as before.
+
+This changes only what `text` holds, not the format: `schema` stays 1 and llm-harness reads the files
+as before.
 
 ## Tiers
 
@@ -61,13 +93,24 @@ cloud fact the scan flags is left out of the cloud tiers and counted.
 
 ## Order and budget
 
-`global.json` holds the global facts. A project snapshot holds the global facts first, then the
-project's, in every tier. Global facts are ordered pinned first, then by type (rule, preference,
-fact, reference, others), then newest first; project facts pinned first, then newest first.
+`global.json` holds the global facts. A project snapshot holds the project's facts and the global
+ones. Since 1.2.0 every tier is ordered by the same five rules, each deciding only the ties of the
+one before:
+
+1. pinned (`pin: true`) first;
+2. in a project snapshot, the project's facts before the global ones;
+3. updated on a later day first (the file's modification time, in whole UTC days, so a batch written
+   together, such as a migration, ties and falls to the next rule);
+4. the shorter `text` (in that tier) first, so more facts fit;
+5. the `id`, so the order never depends on the file system.
+
+The same input always gives the same file. Before 1.2.0 the global facts came first, ordered by type
+(rule, preference, fact, reference) after the pin; the briefing still uses that order.
 
 memlane writes every tier whole. llm-harness cuts each tier to `HARNESS_MEMORY_TIER_CHARS` (2,000
 characters of `text` by default) by whole facts from the front, and stops at the first fact that does
-not fit. The order is the rank.
+not fit. A fact is one compact line in the cloud tiers, so the cut always lands between lines, and at
+least `HARNESS_MEMORY_TIER_CHARS // line_chars` facts reach the model. The order is the rank.
 
 ## Fingerprints
 
