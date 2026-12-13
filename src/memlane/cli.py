@@ -39,14 +39,15 @@ def _scanner(cfg: config.Config) -> Scanner:
 # --- recall snapshots ------------------------------------------------------------------------
 
 
-def _refresh_after_brief(cfg: config.Config, cwd: Path) -> None:
-    """Refresh `global` and this folder's project. No scanner: the briefing has just scanned
-    (and quarantined) the same changed notes; a full `memlane recall --refresh` scans."""
+def _refresh_after_brief(cfg: config.Config, cwd: Path, scanner: Scanner) -> None:
+    """Refresh `global` and this folder's project, with the briefing's scanner: the briefing only
+    scans notes changed since its last run, and a fact it did not quarantine may still have a hit.
+    The scan cache keeps this fast: only fact texts not yet seen clean are scanned."""
     if not cfg.recall.snapshots:
         return
     slug = (scopes.scope_of(cwd, cfg.scopes) or "").partition(":")[2]
     names = [recall.GLOBAL] + ([slug] if slug and slug in recall.store_names(cfg) else [])
-    recall.refresh(cfg, None, names)
+    recall.refresh(cfg, scanner, names)
 
 
 def _refresh_after_write(cfg: config.Config, scanner: Scanner) -> None:
@@ -126,14 +127,15 @@ def cmd_brief(args: argparse.Namespace) -> int:
     if not args.hook:
         cfg = config.load()
         cwd = Path(args.cwd or os.getcwd())
-        result = brief.build(cfg, cwd, _scanner(cfg))
+        scanner = _scanner(cfg)
+        result = brief.build(cfg, cwd, scanner)
         if args.format == "json":
             print(json.dumps(brief.as_json(result, __version__), ensure_ascii=False))
         elif result.context:
             print(result.context)
         print(result.status, file=sys.stderr)
         try:
-            _refresh_after_brief(cfg, cwd)
+            _refresh_after_brief(cfg, cwd, scanner)
         except Exception as exc:  # noqa: BLE001 - the briefing is what this command is for
             print(f"[memlane] recall snapshots not refreshed: {type(exc).__name__}", file=sys.stderr)
         return 0
@@ -142,13 +144,14 @@ def cmd_brief(args: argparse.Namespace) -> int:
         data = _hook_input()
         cfg = config.load()
         cwd = Path(args.cwd or data.get("cwd") or os.getcwd())
-        result = brief.build(cfg, cwd, _scanner(cfg))
+        scanner = _scanner(cfg)
+        result = brief.build(cfg, cwd, scanner)
     except Exception as exc:  # noqa: BLE001 - a hook must never fail the session
         print(_hook_json(f"[memlane] briefing skipped: {type(exc).__name__}", ""))
         return 0
     status = result.status
     try:
-        _refresh_after_brief(cfg, cwd)
+        _refresh_after_brief(cfg, cwd, scanner)
     except Exception as exc:  # noqa: BLE001 - nor may the snapshots
         status += f"; recall snapshots not refreshed ({type(exc).__name__})"
     print(_hook_json(status, result.context))
