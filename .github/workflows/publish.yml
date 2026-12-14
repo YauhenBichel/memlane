@@ -1,8 +1,9 @@
 name: publish
 
-# Builds on a release tag (memlane--vX.Y.Z, made by `claude plugin tag --push`) and uploads to PyPI with
-# Trusted Publishing (OIDC). No token is stored anywhere. The owner registers the trusted publisher on PyPI
-# once (project memlane, workflow publish.yml, environment pypi) before the first tag.
+# Builds on a release tag (memlane--vX.Y.Z, made by `claude plugin tag --push`) and uploads to PyPI with a
+# project-scoped API token, stored as the secret PYPI_API_TOKEN in the `pypi` environment only, so no other
+# job can read it. Trusted Publishing (OIDC) was refused as invalid-publisher for 1.2.1. id-token: write
+# stays for the upload's attestations.
 
 on:
   push:
@@ -55,3 +56,5 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
