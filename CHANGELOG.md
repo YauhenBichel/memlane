@@ -17,6 +17,8 @@ Demo, benchmarks, and a corrected one-line description. Stacks on 1.2.0.
   `vhs docs/demo/demo.tape`; the README shows docs/demo/demo.gif.
 - README and package description: "nothing leaves your machine" was wrong for cloud facts, which
   are briefed to the cloud model by design. Now: private notes never leave your machine.
+- Publishing: the PyPI upload now uses a project-scoped API token from the `pypi` environment secret
+  `PYPI_API_TOKEN`, because Trusted Publishing was refused (invalid-publisher) for this release.
 
 ## 1.2.0 (2026-12-13)
 
