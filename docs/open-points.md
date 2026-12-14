@@ -11,7 +11,7 @@ What the tests cannot show yet, and who checks it.
 | The `project` table name the doctor's database canary reads (Basic Memory 1.1) | Read by P0 from Basic Memory 1.1, not checked against other versions; if it differs, doctor reports the database as unreadable | Next release |
 | Nothing is created directly in `~/` (no `~/basic-memory`, no `~/.basic-memory`) in a real `init --with basic-memory` | Tested with a fake `bm`; doctor warns if either appears | Owner, clean-account test |
 | Token cost of the briefing in a session | Measured in characters only | Owner |
-| Publishing to PyPI | Needs a pending Trusted Publisher (environment `pypi`) and the tag `memlane--v0.1.0` | Owner |
+| Publishing to PyPI | Uses the project-scoped token `PYPI_API_TOKEN` in the `pypi` environment; rotate it on PyPI and with `gh secret set PYPI_API_TOKEN --env pypi` | Owner |
 | Observer, llm-harness profile: 3 real sessions give 3 history notes, and every call shows in llm-hops as client `memlane` with `locked: true` | Tested with a fake llm-harness only | Owner, live check with yserver up |
 | Observer, Ollama on a machine without yserver | Tested with a fake OpenAI-compatible server only | Owner |
 | The SessionEnd hook fires and the detached run survives the session start that launched it | Hook wiring tested; the background process is not run in tests | Owner, clean-account test |
